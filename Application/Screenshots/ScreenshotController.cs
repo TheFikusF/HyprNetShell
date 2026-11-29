@@ -13,33 +13,19 @@ internal sealed class ScreenshotController
     {
         internal ulong OutputId { get; } = outputId;
         internal ScreenshotMode Mode { get; } = mode;
-        internal bool HasStart
-        {
-            get; set;
-        }
-        internal bool WasPointerDown
-        {
-            get; set;
-        }
-        internal float StartX
-        {
-            get; set;
-        }
-        internal float StartY
-        {
-            get; set;
-        }
-        internal float EndX
-        {
-            get; set;
-        }
-        internal float EndY
-        {
-            get; set;
-        }
+        internal bool HasStart { get; set; }
+        internal bool WasPointerDown { get; set; }
+        internal float StartX { get; set; }
+        internal float StartY { get; set; }
+        internal float EndX { get; set; }
+        internal float EndY { get; set; }
     }
 
-    private readonly record struct CaptureRequest(ulong OutputId, ScreenshotMode Mode, SelectionRect? Selection);
+    private readonly record struct FullOutput;
+    private readonly record struct SelectedArea(SelectionRect Rect);
+    private readonly record struct SelectedAreaOcr(SelectionRect Rect);
+    private union CompletedCapture(FullOutput, SelectedArea, SelectedAreaOcr);
+    private readonly record struct CaptureRequest(ulong OutputId, CompletedCapture Capture);
     private readonly record struct SelectionRect(float X, float Y, float Width, float Height, int SurfaceWidth, int SurfaceHeight);
 
     private Selection? _selection;
@@ -49,6 +35,7 @@ internal sealed class ScreenshotController
     private float _pointerY;
 
     internal ulong? SelectingOutputId => _selection?.OutputId;
+
     internal bool IsSelecting(ulong outputId) => _selection?.OutputId == outputId;
 
     internal void TakeRequests(StatusBarServices services, ulong? outputId)
@@ -65,7 +52,7 @@ internal sealed class ScreenshotController
             if (mode == ScreenshotMode.Full)
             {
                 _selection = null;
-                _pendingCapture = new CaptureRequest(target, mode, null);
+                _pendingCapture = new CaptureRequest(target, new FullOutput());
             }
             else
             {
@@ -99,11 +86,13 @@ internal sealed class ScreenshotController
             selection.EndY = input.PointerY;
             selection.HasStart = true;
         }
+
         if (selection.HasStart && input.HasPointer && input.PointerDown)
         {
             selection.EndX = input.PointerX;
             selection.EndY = input.PointerY;
         }
+
         if (selection.HasStart && selection.WasPointerDown && !input.PointerDown)
         {
             var x = MathF.Min(selection.StartX, selection.EndX);
@@ -112,11 +101,13 @@ internal sealed class ScreenshotController
             var height = MathF.Abs(selection.EndY - selection.StartY);
             if (width >= 2 && height >= 2)
             {
-                _pendingCapture = new CaptureRequest(
-                    selection.OutputId,
-                    selection.Mode,
-                    new SelectionRect(x, y, width, height, output.Width, output.Height));
+                var rect = new SelectionRect(x, y, width, height, output.Width, output.Height);
+                CompletedCapture capture = selection.Mode == ScreenshotMode.Ocr
+                    ? new SelectedAreaOcr(rect)
+                    : new SelectedArea(rect);
+                _pendingCapture = new CaptureRequest(selection.OutputId, capture);
             }
+
             _selection = null;
             return;
         }
@@ -157,14 +148,19 @@ internal sealed class ScreenshotController
         {
             return;
         }
+
         _pendingCapture = null;
 
         try
         {
             var image = layer.CaptureOutput(request.OutputId)
                 ?? throw new InvalidOperationException("The compositor did not provide a screenshot frame.");
-            var (x, y, width, height) = ResolveCrop(image, request.Selection);
-            if (request.Mode == ScreenshotMode.Ocr)
+            var (x, y, width, height) = request.Capture switch {
+                FullOutput => (0, 0, image.Width, image.Height),
+                SelectedArea area => ResolveCrop(image, area.Rect),
+                SelectedAreaOcr area => ResolveCrop(image, area.Rect),
+            };
+            if (request.Capture is SelectedAreaOcr)
             {
                 var qrText = QrCodeService.TryRecognize(image, x, y, width, height);
                 var text = qrText ?? OcrService.TryRecognize(image, x, y, width, height);
@@ -178,14 +174,16 @@ internal sealed class ScreenshotController
                 }
 
                 var bytes = Encoding.UTF8.GetBytes(text);
-                if (!layer.SetClipboard(bytes, "text/plain;charset=utf-8"))
+                if (!services.CopyWithoutClipboardNotification(bytes,
+                        () => layer.SetClipboard(bytes, "text/plain;charset=utf-8")))
                 {
                     throw new InvalidOperationException("The compositor does not provide native clipboard control.");
                 }
+
                 services.ShowShellNotification(
-                                    qrText is null ? "Text copied" : "QR code copied",
-                                    qrText is null ? "Recognized text was copied to the clipboard." : "Decoded QR content was copied to the clipboard.",
-                                    "copy");
+                    qrText is null ? "Text copied" : "QR code copied",
+                    qrText is null ? "Recognized text was copied to the clipboard." : "Decoded QR content was copied to the clipboard.",
+                    "copy");
                 return;
             }
 
@@ -194,7 +192,7 @@ internal sealed class ScreenshotController
             Directory.CreateDirectory(directory);
             var path = Path.Combine(directory, $"Screenshot_{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}.png");
             File.WriteAllBytes(path, png);
-            var copied = layer.SetClipboard(png, "image/png");
+            var copied = services.CopyWithoutClipboardNotification(png, () => layer.SetClipboard(png, "image/png"));
             services.ShowShellNotification(
                 "Screenshot saved",
                 copied ? $"Saved to {path} and copied to the clipboard." : $"Saved to {path}; clipboard control is unavailable.",
@@ -210,13 +208,8 @@ internal sealed class ScreenshotController
 
     private static (int X, int Y, int Width, int Height) ResolveCrop(
         HyprLayer.CapturedImage image,
-        SelectionRect? selection)
+        SelectionRect area)
     {
-        if (selection is not { } area)
-        {
-            return (0, 0, image.Width, image.Height);
-        }
-
         var scaleX = image.Width / (float)Math.Max(1, area.SurfaceWidth);
         var scaleY = image.Height / (float)Math.Max(1, area.SurfaceHeight);
         var x = Math.Clamp((int)MathF.Floor(area.X * scaleX), 0, image.Width - 1);

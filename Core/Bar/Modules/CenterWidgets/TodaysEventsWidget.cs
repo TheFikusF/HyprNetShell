@@ -16,6 +16,7 @@ internal sealed class TodaysEventsWidget(CalendarService calendar)
     private const int VISIBLE_EVENT_COUNT = 5;
 
     private readonly ModulesCommon.BoxState _titleState = new();
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
     private readonly Dictionary<string, ModulesCommon.BoxState> _eventStates = [];
     private int _firstEventIndex;
 
@@ -57,7 +58,8 @@ internal sealed class TodaysEventsWidget(CalendarService calendar)
             new TextNode($"{events.Count} event{(events.Count == 1 ? "" : "s")}", color: ThemeManager.Current.Text.MutedColor),
         };
 
-        yield return CalendarTab.BuildEventsList(events, _firstEventIndex, VISIBLE_EVENT_COUNT, _eventStates, delta => Scroll(delta, events.Count));
+        yield return CalendarTab.BuildEventsList(events, _firstEventIndex, VISIBLE_EVENT_COUNT, _eventStates,
+            first => _firstEventIndex = first, _scrollbarDrag, delta => Scroll(delta, events.Count));
     }
 
     private void Scroll(float delta, int eventCount) => BoundedListUi.MoveViewport(

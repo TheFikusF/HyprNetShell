@@ -68,7 +68,8 @@ internal sealed class DeviceBatteryService(
                 device.Name,
                 DeviceBatterySource.Bluetooth,
                 Math.Clamp(device.BatteryPercentage!.Value, 0, 100),
-                null)));
+                null,
+                device.Icon)));
 
         devices.AddRange(kdeConnectSnapshot.Devices
             .Where(static device => device.IsPaired && device.IsReachable && device.BatteryLevel.HasValue)

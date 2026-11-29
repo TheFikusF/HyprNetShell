@@ -16,6 +16,7 @@ internal sealed class BluetoothTab(BluetoothModuleService service) : IMainDialog
     private const int VISIBLE_DEVICE_COUNT = 7;
 
     private readonly Lock _stateLock = new();
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Dictionary<string, ModulesCommon.BoxState> _rowStates = [];
     private readonly Dictionary<string, ActionButton> _buttonStates = [];
@@ -289,7 +290,15 @@ internal sealed class BluetoothTab(BluetoothModuleService service) : IMainDialog
             content,
             firstIndex,
             devices.Count,
-            VISIBLE_DEVICE_COUNT);
+            VISIBLE_DEVICE_COUNT,
+            first =>
+            {
+                lock (_stateLock)
+                {
+                    _firstIndex = first;
+                    _selectedIndex = Math.Clamp(_selectedIndex, first, first + VISIBLE_DEVICE_COUNT - 1);
+                }
+            }, _scrollbarDrag);
     }
 
     private BoxNode BuildDeviceRow(BluetoothDeviceSnapshot device, int index, bool busy)

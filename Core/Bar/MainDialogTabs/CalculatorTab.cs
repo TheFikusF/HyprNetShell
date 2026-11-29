@@ -15,6 +15,7 @@ internal sealed class CalculatorTab(
     ClipboardHistoryService clipboard,
     TextInputCoordinator inputs) : IMainDialogTab
 {
+    private readonly Dictionary<string, ActionButton> _buttons = [];
     private readonly TextInputCoordinator.Input _expressionInput = inputs.Create(
         "",
         "",
@@ -24,6 +25,7 @@ internal sealed class CalculatorTab(
         alwaysActive: true);
 
     private string _result = "";
+    private bool _hasResult;
 
 
     public string Id => "calculator";
@@ -43,14 +45,7 @@ internal sealed class CalculatorTab(
 
     public void ActivateSelection()
     {
-        if (!ExpressionEvaluator.TryEvaluate(_expressionInput.Value, out var value))
-        {
-            _result = "Invalid expression";
-            return;
-        }
-
-        _result = value.ToString("G15", CultureInfo.InvariantCulture);
-        _ = clipboard.CopyTextAsync(_result);
+        CopyCalculation(includeExpression: false);
     }
 
     public Node Draw() => new BoxNode {
@@ -85,8 +80,10 @@ internal sealed class CalculatorTab(
                             new TextNode(_expressionInput.Value.Length == 0 ? "0" : _expressionInput.Value, 24,
                                 ThemeManager.Current.Text.MutedColor),
                             new TextNode(_result.Length == 0 ? "=" : "= " + _result, 34),
-                            new TextNode("Press Enter to copy", 18,
+                            new TextNode("Press Enter to copy the result", 18,
                                 ThemeManager.Current.Text.MutedColor),
+                            ActionButton.Build(_buttons, "copy-equation", "Copy full equation",
+                                () => CopyCalculation(includeExpression: true), Icons.Clipboard, _hasResult),
                         ],
                     },
                 ]
@@ -94,9 +91,20 @@ internal sealed class CalculatorTab(
         ],
     };
 
+    private void CopyCalculation(bool includeExpression)
+    {
+        var expression = _expressionInput.Value.Trim();
+        UpdateResult(expression);
+        if (_hasResult)
+        {
+            _ = clipboard.CopyTextAsync(includeExpression ? $"{expression} = {_result}" : _result);
+        }
+    }
+
     private void UpdateResult(string expression)
     {
-        _result = ExpressionEvaluator.TryEvaluate(expression, out var value)
+        _hasResult = ExpressionEvaluator.TryEvaluate(expression, out var value);
+        _result = _hasResult
             ? value.ToString("G15", CultureInfo.InvariantCulture)
             : "Invalid expression";
     }

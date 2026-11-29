@@ -16,12 +16,25 @@ internal sealed class VisualsConfigurationTab : IMainDialogTab
     private readonly Ref<float> _overviewSwitchAnimation = new(
         AppConfigurationStore.Shared.Snapshot.Visuals?.CrystalOverview != false ? 1 : 0);
 
+    private readonly TextInputCoordinator _textInputs;
+    private readonly TextInputCoordinator.Input _picturePath;
+    private string? _pictureError;
+
     public string Id => "visuals";
     public string Title => "Visuals";
     public SvgAsset Icon => Icons.Settings;
 
+    public VisualsConfigurationTab(TextInputCoordinator textInputs)
+    {
+        _textInputs = textInputs;
+        _picturePath = textInputs.Create("Profile picture path", "", "/path/to/picture.png", 4096, pasteReplacesValue: true);
+        textInputs.Configure(_picturePath, valueChanged: _ => _pictureError = null, submit: SavePicture);
+    }
+
     public void Activate()
     {
+        _textInputs.SetValue(_picturePath, _configuration.Snapshot.Visuals?.ProfilePicturePath ?? "");
+        _pictureError = null;
     }
 
     public void MoveSelection(SelectionDirection direction)
@@ -64,8 +77,35 @@ internal sealed class VisualsConfigurationTab : IMainDialogTab
                     },
                 ],
             },
+            MainDialogTabUi.BuildSectionHeader("Power menu profile", "Enter to save · leave blank to reset"),
+            _textInputs.Build(_picturePath),
+            ..(_pictureError is { } error ? new Node[] { new TextNode(error, color: Color.Orange) } : []),
         ],
     };
+
+    private bool SavePicture(string value)
+    {
+        var path = value.Trim();
+        if (path.StartsWith("~/", StringComparison.Ordinal))
+        {
+            path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), path[2..]);
+        }
+
+        if (path.Length > 0 && (!Path.IsPathFullyQualified(path) || !File.Exists(path)))
+        {
+            _pictureError = "Enter the path to an existing local image file.";
+            return false;
+        }
+
+        _configuration.Update(configuration =>
+        {
+            configuration.Visuals ??= new VisualsConfiguration();
+            configuration.Visuals.ProfilePicturePath = path;
+        });
+        _textInputs.SetValue(_picturePath, path);
+        _pictureError = null;
+        return true;
+    }
 
     private void ToggleOverview()
     {

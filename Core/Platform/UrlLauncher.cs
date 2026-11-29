@@ -27,14 +27,23 @@ internal sealed class UrlLauncher(
             return false;
         }
 
-        // A dotted host may include a port, which Uri would otherwise parse as a scheme.
-        if (Uri.TryCreate($"https://{text}", UriKind.Absolute, out var website) &&
-            website.HostNameType == UriHostNameType.Dns && website.Host.Contains('.') &&
-            website.Host.TrimEnd('.').Split('.')[^1].Any(char.IsAsciiLetter) && website.UserInfo.Length == 0 &&
-            !text.Contains("://", StringComparison.Ordinal))
+        // A dotted host with a port can also parse as a custom URI scheme.
+        if (!text.Contains("://", StringComparison.Ordinal) &&
+            Uri.TryCreate($"https://{text}", UriKind.Absolute, out var website) &&
+            website.HostNameType == UriHostNameType.Dns && website.UserInfo.Length == 0)
         {
-            uri = website;
-            return true;
+            var host = website.IdnHost.TrimEnd('.');
+            var dot = host.LastIndexOf('.');
+            if (dot >= 0)
+            {
+                if (!KnownTopLevelDomains.Contains(host[(dot + 1)..]))
+                {
+                    return false;
+                }
+
+                uri = website;
+                return true;
+            }
         }
 
         if (!Uri.TryCreate(text, UriKind.Absolute, out var link) || link.IsFile ||
@@ -93,7 +102,6 @@ internal sealed class UrlLauncher(
             AppLogger.Warning("UrlLauncher", $"Could not launch the {(privateWindow ? "private browser" : "desktop link handler")} ({exception.GetType().Name}).");
         }
     }
-
 
     internal void Open(string url)
     {

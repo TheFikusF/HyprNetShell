@@ -9,6 +9,7 @@ using HyprNetShell.Core.Features.KdeConnect.Transport;
 using HyprNetShell.Core.Features.System;
 using HyprNetShell.Core.Logging;
 using HyprNetShell.Core.Models;
+using HyprNetShell.Rendering;
 
 namespace HyprNetShell.Core.Features.KdeConnect;
 
@@ -27,9 +28,11 @@ internal sealed class KdeConnectService : IDisposable
     private readonly List<Task> _backgroundTasks = [];
     private readonly HashSet<Task> _ownedTasks = [];
     private readonly SemaphoreSlim _handshakeSlots = new(16, 16);
+    private readonly SemaphoreSlim _iconSlots = new(4, 4);
     private readonly ClipboardHistoryService _clipboard;
     private readonly ClipboardPlugin _clipboardPlugin;
     private readonly IKdeConnectPlugin[] _plugins;
+    private readonly NotificationPlugin _notificationPlugin;
 
     private KdeConnectStateStore? _state;
     private TcpListener? _listener;
@@ -41,9 +44,10 @@ internal sealed class KdeConnectService : IDisposable
 
     internal KdeConnectSnapshot Snapshot => Volatile.Read(ref _snapshot);
 
-    internal KdeConnectService(ClipboardHistoryService clipboard)
+    internal KdeConnectService(ClipboardHistoryService clipboard, NotificationService notifications)
     {
         _clipboard = clipboard;
+        _notificationPlugin = new NotificationPlugin(notifications);
         _clipboardPlugin = new ClipboardPlugin(clipboard);
         _plugins = [new BatteryPlugin(OnPluginStateChanged), _clipboardPlugin];
 
@@ -81,6 +85,62 @@ internal sealed class KdeConnectService : IDisposable
         {
             AppLogger.Warning(LOG_CATEGORY, "KDE Connect could not start; the shell will continue without it", exception);
             StopNetworking();
+        }
+    }
+
+    internal KdeConnectNotificationApp[] GetNotificationApps()
+    {
+        lock (_gate)
+        {
+            return _state?.GetNotificationApps() ?? [];
+        }
+    }
+
+    internal KdeConnectOperationResult SetNotificationEnabled(string package, bool enabled)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _state is null)
+            {
+                return KdeConnectOperationResult.Failed("KDE Connect settings are unavailable.");
+            }
+
+            if (_state.GetNotificationApp(package) is not { } app)
+            {
+                return KdeConnectOperationResult.Failed("This phone app has not been discovered.");
+            }
+
+            if (app.Enabled == enabled)
+            {
+                return KdeConnectOperationResult.Succeeded;
+            }
+
+            try
+            {
+                _state.SaveNotificationApp(app with { Enabled = enabled });
+            }
+            catch (Exception exception)
+            {
+                AppLogger.Warning(LOG_CATEGORY, "Could not save KDE Connect notification settings", exception);
+                return KdeConnectOperationResult.Failed("Could not save notification settings.");
+            }
+
+            if (!enabled)
+            {
+                _notificationPlugin.Clear(package: package);
+            }
+            else
+            {
+                foreach (var device in _devices.Values)
+                {
+                    if (device.IsPaired && device.Channel is { } channel)
+                    {
+                        TrackTask(ActivatePluginsSafeAsync(device, channel, _lifetime.Token, requestBattery: false));
+                    }
+                }
+            }
+
+            return KdeConnectOperationResult.Succeeded;
         }
     }
 
@@ -307,7 +367,7 @@ internal sealed class KdeConnectService : IDisposable
             if (accept)
             {
                 PersistPair(device, channel);
-                await SendBatteryRequestAsync(channel, cancellationToken);
+                await ActivatePluginsSafeAsync(device, channel, cancellationToken);
             }
             else
             {
@@ -387,7 +447,7 @@ internal sealed class KdeConnectService : IDisposable
 
     private async Task DiscoveryReceiveLoopAsync(CancellationToken cancellationToken)
     {
-        var buffer = new byte[KdeConnectProtocol.MaximumIdentityBytes];
+        var buffer = new byte[KdeConnectProtocol.MAXIMUM_IDENTITY_BYTES];
         EndPoint sender = new IPEndPoint(IPAddress.Any, 0);
         try
         {
@@ -411,7 +471,7 @@ internal sealed class KdeConnectService : IDisposable
                 using (packet)
                 {
                     if (!KdeConnectProtocol.TryReadIdentity(packet!, out var identity) ||
-                        identity.ProtocolVersion != KdeConnectProtocol.Version ||
+                        identity.ProtocolVersion != KdeConnectProtocol.VERSION ||
                         string.Equals(identity.DeviceId, _state?.DeviceId, StringComparison.Ordinal))
                     {
                         continue;
@@ -458,7 +518,7 @@ internal sealed class KdeConnectService : IDisposable
                 _devices.Add(device.Id, device);
                 sendDirectedResponse = true;
             }
-            else if (DateTimeOffset.UtcNow - device.LastSeen > TimeSpan.FromSeconds(30))
+            else if (device.Channel is null && DateTimeOffset.UtcNow - device.LastSeen > TimeSpan.FromSeconds(30))
             {
                 sendDirectedResponse = true;
             }
@@ -478,7 +538,7 @@ internal sealed class KdeConnectService : IDisposable
             device.Address = discoveredAddress;
             device.TcpPort = identity.TcpPort;
             device.LastSeen = DateTimeOffset.UtcNow;
-            shouldConnect = identity.TcpPort is >= KdeConnectProtocol.DiscoveryPort and <= KdeConnectProtocol.LastPort &&
+            shouldConnect = identity.TcpPort is >= KdeConnectProtocol.DISCOVERY_PORT and <= KdeConnectProtocol.LAST_PORT &&
                 device.Channel is null && !device.Connecting &&
                 DateTimeOffset.UtcNow >= device.NextReconnectAt &&
                 string.CompareOrdinal(_state?.DeviceId, device.Id) < 0;
@@ -487,7 +547,7 @@ internal sealed class KdeConnectService : IDisposable
 
         if (sendDirectedResponse)
         {
-            await SendIdentityAsync(new IPEndPoint(address, KdeConnectProtocol.DiscoveryPort), cancellationToken);
+            await SendIdentityAsync(new IPEndPoint(address, KdeConnectProtocol.DISCOVERY_PORT), cancellationToken);
         }
         if (shouldConnect)
         {
@@ -501,9 +561,19 @@ internal sealed class KdeConnectService : IDisposable
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                await SendIdentityAsync(
-                    new IPEndPoint(IPAddress.Broadcast, KdeConnectProtocol.DiscoveryPort),
-                    cancellationToken);
+                bool shouldBroadcast;
+                lock (_gate)
+                {
+                    // Android can replace an active socket in response to a fresh advertisement.
+                    shouldBroadcast = !_devices.Values.Any(static device => device.Channel is not null || device.Connecting);
+                }
+
+                if (shouldBroadcast)
+                {
+                    await SendIdentityAsync(
+                        new IPEndPoint(IPAddress.Broadcast, KdeConnectProtocol.DISCOVERY_PORT),
+                        cancellationToken);
+                }
                 await Task.Delay(TimeSpan.FromSeconds(15), cancellationToken);
             }
         }
@@ -553,7 +623,7 @@ internal sealed class KdeConnectService : IDisposable
             }
             if (device.Connecting || DateTimeOffset.UtcNow < device.NextReconnectAt ||
                 string.IsNullOrWhiteSpace(device.Address) ||
-                device.TcpPort is < KdeConnectProtocol.DiscoveryPort or > KdeConnectProtocol.LastPort)
+                device.TcpPort is < KdeConnectProtocol.DISCOVERY_PORT or > KdeConnectProtocol.LAST_PORT)
             {
                 return null;
             }
@@ -569,10 +639,9 @@ internal sealed class KdeConnectService : IDisposable
             {
                 return null;
             }
-            var expected = new KdeConnectIdentity(device.Id, device.Name, device.DeviceType, KdeConnectProtocol.Version, port);
+            var expected = new KdeConnectIdentity(device.Id, device.Name, device.DeviceType, KdeConnectProtocol.VERSION, port);
             var channel = await KdeConnectChannel.ConnectAsync(address, port, expected, state, cancellationToken);
-            AttachChannel(channel);
-            return channel;
+            return AttachChannel(channel);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -622,17 +691,17 @@ internal sealed class KdeConnectService : IDisposable
         }
     }
 
-    private void AttachChannel(KdeConnectChannel channel)
+    private KdeConnectChannel? AttachChannel(KdeConnectChannel channel)
     {
         KdeConnectChannel? replaced = null;
         KdeConnectDevice device;
-        var discard = false;
+        KdeConnectChannel? retained = null;
         lock (_gate)
         {
             if (_disposed)
             {
                 channel.Dispose();
-                return;
+                return null;
             }
 
             if (!_devices.TryGetValue(channel.RemoteIdentity.DeviceId, out device!))
@@ -640,7 +709,7 @@ internal sealed class KdeConnectService : IDisposable
                 if (_devices.Values.Count(static candidate => !candidate.IsPaired) >= 128)
                 {
                     channel.Dispose();
-                    return;
+                    return null;
                 }
                 device = new KdeConnectDevice(
                     channel.RemoteIdentity.DeviceId,
@@ -653,16 +722,24 @@ internal sealed class KdeConnectService : IDisposable
             device.LastSeen = DateTimeOffset.UtcNow;
 
             var existing = device.Channel;
+            var sameCertificate = existing is not null &&
+                existing.RemoteCertificateDer.AsSpan().SequenceEqual(channel.RemoteCertificateDer);
             var preferOutbound = string.CompareOrdinal(_state?.DeviceId, device.Id) < 0;
-            if (existing is not null && !existing.Completion.IsCompleted &&
-                (existing.IsOutbound == preferOutbound || channel.IsOutbound != preferOutbound))
+            // Android switches to the newest incoming socket. For crossed connections,
+            // retain deterministic direction arbitration and require the same certificate.
+            var preferNew = existing is not null && (existing.IsOutbound == channel.IsOutbound
+                ? !channel.IsOutbound
+                : channel.IsOutbound == preferOutbound);
+            if (existing is not null && !existing.Completion.IsCompleted && (!sameCertificate || !preferNew))
             {
-                discard = true;
+                retained = existing;
             }
             else
             {
                 replaced = existing;
+                _notificationPlugin.Clear(device.Id);
                 device.Channel = channel;
+                channel.Start(HandlePacketAsync);
                 device.ChannelConnectedAt = DateTimeOffset.UtcNow;
                 device.NextReconnectAt = DateTimeOffset.MaxValue;
                 device.ConnectionFailed = false;
@@ -670,43 +747,42 @@ internal sealed class KdeConnectService : IDisposable
                 device.NextConnectionWarningAt = DateTimeOffset.MinValue;
                 var paired = _state?.GetPaired(device.Id);
                 device.IsPaired = paired is not null;
-                device.PairingState = device.IsPaired
-                    ? KdeConnectPairingState.Paired
-                    : KdeConnectPairingState.Unpaired;
+                if (!sameCertificate)
+                {
+                    device.PairingState = device.IsPaired
+                        ? KdeConnectPairingState.Paired
+                        : KdeConnectPairingState.Unpaired;
+                }
             }
             PublishSnapshotLocked();
         }
 
-        if (discard)
+        if (retained is not null)
         {
             channel.Dispose();
-            return;
+            return retained;
         }
+
         replaced?.Dispose();
-        channel.Start(HandlePacketAsync);
         TrackTask(ObserveChannelAsync(device, channel));
         if (device.IsPaired)
         {
             TrackTask(ActivatePluginsSafeAsync(device, channel, _lifetime.Token));
         }
+
+        return GetChannel(device);
     }
 
     private async Task ObserveChannelAsync(KdeConnectDevice device, KdeConnectChannel channel)
     {
+        Exception? failure = null;
         try
         {
             await channel.Completion;
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-        {
-        }
-        catch (EndOfStreamException)
-        {
-            AppLogger.Info(LOG_CATEGORY, $"KDE Connect device '{device.Name}' disconnected");
-        }
         catch (Exception exception)
         {
-            AppLogger.Warning(LOG_CATEGORY, $"KDE Connect connection to '{device.Name}' ended", exception);
+            failure = exception;
         }
         finally
         {
@@ -715,12 +791,29 @@ internal sealed class KdeConnectService : IDisposable
                 if (ReferenceEquals(device.Channel, channel))
                 {
                     device.Channel = null;
+                    _notificationPlugin.Clear(device.Id);
                     device.ConnectionFailed = true;
-                    if (DateTimeOffset.UtcNow - device.ChannelConnectedAt >= StableConnectionDuration)
+                    var now = DateTimeOffset.UtcNow;
+                    var duration = now - device.ChannelConnectedAt;
+                    var stable = duration >= StableConnectionDuration;
+                    if (stable)
                     {
                         device.ReconnectAttempts = 0;
                     }
+
                     ScheduleReconnectLocked(device);
+                    if (!_lifetime.IsCancellationRequested && failure is not null &&
+                        (failure is not EndOfStreamException || (device.IsPaired && !stable)) &&
+                        now >= device.NextChannelWarningAt)
+                    {
+                        device.NextChannelWarningAt = now + ConnectionWarningInterval;
+                        var direction = channel.IsOutbound ? "outbound" : "inbound";
+                        AppLogger.Warning(LOG_CATEGORY,
+                            $"KDE Connect {direction} channel to '{device.Name}' ended after {duration.TotalSeconds:F1}s. " +
+                            "Check the peer's KDE Connect logs and network if this recurs; channel warnings are limited to one per device every 5 minutes.",
+                            failure);
+                    }
+
                     PublishSnapshotLocked();
                 }
             }
@@ -743,7 +836,7 @@ internal sealed class KdeConnectService : IDisposable
             return;
         }
 
-        if (string.Equals(packet.Type, KdeConnectProtocol.PairType, StringComparison.Ordinal))
+        if (string.Equals(packet.Type, KdeConnectProtocol.PAIR_TYPE, StringComparison.Ordinal))
         {
             await HandlePairPacketAsync(device, channel, packet, cancellationToken);
             return;
@@ -753,12 +846,73 @@ internal sealed class KdeConnectService : IDisposable
             return;
         }
 
+        if (packet.Type == KdeConnectProtocol.NOTIFICATION_TYPE)
+        {
+            await HandleNotificationAsync(device, channel, packet, cancellationToken);
+
+            return;
+        }
+
         foreach (var plugin in _plugins)
         {
             if (plugin.CanHandle(packet.Type))
             {
                 await plugin.HandleAsync(device, channel, packet, cancellationToken);
                 return;
+            }
+        }
+    }
+
+    private async Task HandleNotificationAsync(KdeConnectDevice device, KdeConnectChannel channel,
+        KdeConnectPacket packet, CancellationToken cancellationToken)
+    {
+        NotificationPlugin.Incoming incoming;
+        X509Certificate2 localCertificate;
+        lock (_gate)
+        {
+            if (!device.IsPaired || !ReferenceEquals(device.Channel, channel) || _state is not { } state ||
+                _notificationPlugin.Prepare(device.Id, packet.Body, state) is not { } prepared)
+            {
+                return;
+            }
+
+            incoming = prepared;
+            localCertificate = state.Certificate;
+        }
+
+        if (incoming.Icon is null && packet.TryGetPayload(out var port, out var size) && _iconSlots.Wait(0))
+        {
+            try
+            {
+                var bytes = await channel.ReceiveNotificationIconAsync(port, size, localCertificate, cancellationToken);
+                // Android's MD5 is a cache identifier, not an authentication mechanism.
+                if (incoming.IconHash.Length != 0 && Convert.ToHexString(MD5.HashData(bytes)) != incoming.IconHash)
+                {
+                    throw new InvalidDataException("Notification icon does not match its advertised hash.");
+                }
+
+                incoming = incoming with { Icon = ImageDecoding.DecodeTransientPngIcon(bytes) };
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                AppLogger.Warning(LOG_CATEGORY, "Could not receive KDE Connect notification icon; showing text only", exception);
+            }
+            finally
+            {
+                _iconSlots.Release();
+            }
+        }
+
+        lock (_gate)
+        {
+            if (!cancellationToken.IsCancellationRequested && device.IsPaired && ReferenceEquals(device.Channel, channel) &&
+                _state?.GetNotificationApp(incoming.Package) is { Enabled: true })
+            {
+                _notificationPlugin.Publish(device.Id, incoming);
             }
         }
     }
@@ -838,7 +992,7 @@ internal sealed class KdeConnectService : IDisposable
         if (confirmsOutgoing)
         {
             PersistPair(device, channel);
-            await SendBatteryRequestAsync(channel, cancellationToken);
+            await ActivatePluginsSafeAsync(device, channel, cancellationToken);
         }
     }
 
@@ -922,7 +1076,7 @@ internal sealed class KdeConnectService : IDisposable
     }
 
     private static byte[] CreatePairRequestPacket(long timestamp) => KdeConnectProtocol.CreatePacket(
-        KdeConnectProtocol.PairType,
+        KdeConnectProtocol.PAIR_TYPE,
         writer =>
         {
             writer.WriteBoolean("pair", true);
@@ -930,7 +1084,7 @@ internal sealed class KdeConnectService : IDisposable
         });
 
     private static byte[] CreatePairResponsePacket(bool pair) => KdeConnectProtocol.CreatePacket(
-        KdeConnectProtocol.PairType,
+        KdeConnectProtocol.PAIR_TYPE,
         writer => writer.WriteBoolean("pair", pair));
 
     private string CreateVerificationCode(KdeConnectChannel channel, long timestamp)
@@ -970,16 +1124,32 @@ internal sealed class KdeConnectService : IDisposable
     }
 
     private static Task SendBatteryRequestAsync(KdeConnectChannel channel, CancellationToken cancellationToken) =>
-        channel.SendAsync(KdeConnectProtocol.CreatePacket(KdeConnectProtocol.BatteryRequestType), cancellationToken);
+        channel.SendAsync(KdeConnectProtocol.CreatePacket(KdeConnectProtocol.BATTERY_REQUEST_TYPE), cancellationToken);
 
     private async Task ActivatePluginsSafeAsync(
         KdeConnectDevice device,
         KdeConnectChannel channel,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requestBattery = true)
     {
         try
         {
-            await SendBatteryRequestAsync(channel, cancellationToken);
+            if (requestBattery)
+            {
+                await SendBatteryRequestAsync(channel, cancellationToken);
+            }
+            bool requestNotifications;
+            lock (_gate)
+            {
+                requestNotifications = device.IsPaired && ReferenceEquals(device.Channel, channel);
+            }
+
+            if (requestNotifications)
+            {
+                await channel.SendAsync(KdeConnectProtocol.CreatePacket(
+                    KdeConnectProtocol.NOTIFICATION_REQUEST_TYPE, writer => writer.WriteBoolean("request", true)),
+                    cancellationToken);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1023,7 +1193,7 @@ internal sealed class KdeConnectService : IDisposable
                     reconnectDevices = _devices.Values
                         .Where(device => device.IsPaired && device.Channel is null && !device.Connecting &&
                             !string.IsNullOrWhiteSpace(device.Address) &&
-                            device.TcpPort is >= KdeConnectProtocol.DiscoveryPort and <= KdeConnectProtocol.LastPort &&
+                            device.TcpPort is >= KdeConnectProtocol.DISCOVERY_PORT and <= KdeConnectProtocol.LAST_PORT &&
                             now >= device.NextReconnectAt)
                         .ToArray();
                     PublishSnapshotLocked();
@@ -1150,6 +1320,7 @@ internal sealed class KdeConnectService : IDisposable
         device.PairingTimeout?.Cancel();
         device.PairingTimeout = null;
         device.IsPaired = false;
+        _notificationPlugin.Clear(device.Id);
         device.PairingState = KdeConnectPairingState.Unpaired;
         device.VerificationCode = null;
         device.PairingTimestamp = null;
@@ -1171,7 +1342,7 @@ internal sealed class KdeConnectService : IDisposable
 
     private static TcpListener BindTcpListener(out int port)
     {
-        for (var candidate = KdeConnectProtocol.DiscoveryPort; candidate <= KdeConnectProtocol.LastPort; candidate++)
+        for (var candidate = KdeConnectProtocol.DISCOVERY_PORT; candidate <= KdeConnectProtocol.LAST_PORT; candidate++)
         {
             var listener = new TcpListener(IPAddress.Any, candidate);
             try
@@ -1195,7 +1366,7 @@ internal sealed class KdeConnectService : IDisposable
         {
             socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
             socket.EnableBroadcast = true;
-            socket.Bind(new IPEndPoint(IPAddress.Any, KdeConnectProtocol.DiscoveryPort));
+            socket.Bind(new IPEndPoint(IPAddress.Any, KdeConnectProtocol.DISCOVERY_PORT));
             return socket;
         }
         catch
@@ -1245,6 +1416,7 @@ internal sealed class KdeConnectService : IDisposable
         KdeConnectChannel[] channels;
         lock (_gate)
         {
+            _notificationPlugin.Clear();
             channels = _devices.Values
                 .Select(static device => device.Channel)
                 .OfType<KdeConnectChannel>()
@@ -1304,6 +1476,7 @@ internal sealed class KdeConnectService : IDisposable
     private void DisposeTaskResources()
     {
         _state?.Dispose();
+        _iconSlots.Dispose();
         _handshakeSlots.Dispose();
         _lifetime.Dispose();
     }

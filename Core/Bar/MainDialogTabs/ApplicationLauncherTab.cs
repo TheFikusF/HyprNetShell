@@ -17,6 +17,7 @@ internal sealed class ApplicationLauncherTab(
 {
     private const int FUZZY_SCORE_CUTOFF = 35;
     private readonly DesktopApplicationCatalog _catalog = new();
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
     private readonly ApplicationResultInteraction _applicationResults = new();
     private readonly TextInputCoordinator.Input _queryInput = inputs.Create(
         "",
@@ -132,7 +133,7 @@ internal sealed class ApplicationLauncherTab(
                     },
                     _firstIndex,
                     _filteredApplications.Count,
-                    BoundedListUi.DEFAULT_VISIBLE_ITEM_COUNT),
+                    BoundedListUi.DEFAULT_VISIBLE_ITEM_COUNT, first => _firstIndex = first, _scrollbarDrag),
             ],
         };
     }

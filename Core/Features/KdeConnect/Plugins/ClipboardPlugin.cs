@@ -13,8 +13,8 @@ internal sealed class ClipboardPlugin(ClipboardHistoryService clipboard) : IKdeC
     private DateTimeOffset _lastRemoteAt;
 
     public bool CanHandle(string packetType) =>
-        string.Equals(packetType, KdeConnectProtocol.ClipboardType, StringComparison.Ordinal) ||
-        string.Equals(packetType, KdeConnectProtocol.ClipboardConnectType, StringComparison.Ordinal);
+        string.Equals(packetType, KdeConnectProtocol.CLIPBOARD_TYPE, StringComparison.Ordinal) ||
+        string.Equals(packetType, KdeConnectProtocol.CLIPBOARD_CONNECT_TYPE, StringComparison.Ordinal);
 
     public async Task HandleAsync(
         KdeConnectDevice device,
@@ -27,7 +27,7 @@ internal sealed class ClipboardPlugin(ClipboardHistoryService clipboard) : IKdeC
             return;
         }
 
-        if (string.Equals(packet.Type, KdeConnectProtocol.ClipboardConnectType, StringComparison.Ordinal))
+        if (string.Equals(packet.Type, KdeConnectProtocol.CLIPBOARD_CONNECT_TYPE, StringComparison.Ordinal))
         {
             if (!packet.Body.TryGetProperty("timestamp", out var timestampElement) ||
                 !timestampElement.TryGetInt64(out var timestamp) || timestamp <= 0)
@@ -62,6 +62,6 @@ internal sealed class ClipboardPlugin(ClipboardHistoryService clipboard) : IKdeC
     }
 
     internal static byte[] CreateClipboardPacket(string content) => KdeConnectProtocol.CreatePacket(
-        KdeConnectProtocol.ClipboardType,
+        KdeConnectProtocol.CLIPBOARD_TYPE,
         writer => writer.WriteString("content", content));
 }

@@ -18,6 +18,7 @@ internal sealed class NotificationsWidget(NotificationService service)
     private readonly Dictionary<uint, NotificationCard.State> _cardStates = new();
     private readonly ModulesCommon.BoxState _clearButtonState = new();
     private readonly ModulesCommon.BoxState _titleState = new();
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
     private bool _clearButtonInitialized;
     private HistoryDateRange _dateRange;
     private DropdownNode? _dateDropdown;
@@ -123,7 +124,8 @@ internal sealed class NotificationsWidget(NotificationService service)
             content,
             _firstNotificationIndex,
             notifications.Count,
-            VISIBLE_NOTIFICATION_COUNT, delta => ScrollNotifications(delta, notifications.Count));
+            VISIBLE_NOTIFICATION_COUNT, first => _firstNotificationIndex = first, _scrollbarDrag,
+            delta => ScrollNotifications(delta, notifications.Count));
     }
 
     private Node BuildNotificationCard(NotificationSnapshot notification)

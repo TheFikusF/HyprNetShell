@@ -36,6 +36,7 @@ Arguments for static are passed to scripts/build-static-libraries.py.
 Arguments for managed and build are passed to dotnet build.
 Arguments for run are passed to HyprNetShell.
 Arguments for publish are passed to dotnet publish.
+Set HYPRNETSHELL_BUILD_JOBS to limit publish build workers (default: available CPUs).
 Managed builds and publishes embed credentials from the environment or credentials.sh.
 EOF
 }
@@ -53,7 +54,7 @@ build_native() {
         CC=clang meson setup "$NATIVE_BUILD_DIR" "$NATIVE_DIR" --buildtype=debugoptimized
     fi
 
-    meson compile -C "$NATIVE_BUILD_DIR"
+    meson compile -C "$NATIVE_BUILD_DIR" "$@"
 
     # Managed builds and AOT linking consume these established library paths.
     cp "$NATIVE_BUILD_DIR/libhypr_layer.so" "$NATIVE_DIR/build/libhypr_layer.so"
@@ -90,9 +91,18 @@ run() {
 }
 
 publish() {
-    build_native
-    build_static
+    jobs=${HYPRNETSHELL_BUILD_JOBS:-$(nproc 2>/dev/null || printf '1\n')}
+    case "$jobs" in
+        ''|0*|*[!0-9]*)
+            printf 'HYPRNETSHELL_BUILD_JOBS must be a positive integer.\n' >&2
+            exit 1
+            ;;
+    esac
+
+    build_native -j "$jobs"
+    build_static --jobs "$jobs"
     exec dotnet publish "$PROJECT" \
+        "-maxcpucount:$jobs" \
         -p:PublishProfile="$PUBLISH_PROFILE" \
         -p:HyprNetShellGoogleClientId="$HYPRNETSHELL_GOOGLE_CLIENT_ID" \
         -p:HyprNetShellGoogleClientSecret="$HYPRNETSHELL_GOOGLE_CLIENT_SECRET" \

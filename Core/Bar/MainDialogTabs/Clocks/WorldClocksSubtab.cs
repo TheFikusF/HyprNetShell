@@ -13,6 +13,7 @@ namespace HyprNetShell.Core.Bar.MainDialogTabs.Clocks.WorldClocks;
 internal sealed class WorldClocksSubtab : IClocksSubtab
 {
     private readonly WorldClockService _clocks;
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
     private readonly TextInputCoordinator _inputs;
     private readonly TextInputCoordinator.Input _queryInput;
     private readonly Dictionary<string, ModulesCommon.BoxState> _rowStates = [];
@@ -87,7 +88,7 @@ internal sealed class WorldClocksSubtab : IClocksSubtab
                     },
                     _firstIndex,
                     _filteredClocks.Count,
-                    BoundedListUi.DEFAULT_VISIBLE_ITEM_COUNT),
+                    BoundedListUi.DEFAULT_VISIBLE_ITEM_COUNT, first => _firstIndex = first, _scrollbarDrag),
             ],
         };
     }

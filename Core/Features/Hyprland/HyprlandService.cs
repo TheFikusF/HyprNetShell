@@ -518,18 +518,7 @@ internal sealed class HyprlandService : IDisposable
         string monitorName,
         bool active,
         IReadOnlyList<WindowSummary> windows)
-    {
-        var popupRows = windows.Count == 0
-            ? [new PopupRowSnapshot("(empty)", PopupRowKind.Action, false)]
-            : windows.Select(window => new PopupRowSnapshot(window.Title)).ToArray();
-
-        return new WorkspaceSnapshot(
-            id,
-            monitorName,
-            active,
-            windows,
-            new PopupSnapshot($"workspace-{id}", $"Workspace {id}", popupRows));
-    }
+        => new(id, monitorName, active, windows);
 
     private HyprlandSnapshot ApplyClients(HyprlandSnapshot current, IReadOnlyList<HyprClient> clients)
     {
@@ -882,9 +871,7 @@ internal sealed class HyprlandService : IDisposable
                 id,
                 "fallback",
                 id == 1,
-                [],
-                new PopupSnapshot($"workspace-{id}", $"Workspace {id}",
-                    [new PopupRowSnapshot("(Hyprland IPC unavailable)", PopupRowKind.Action, false)])))
+                []))
             .ToArray();
 
         return new HyprlandSnapshot(

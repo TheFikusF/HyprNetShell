@@ -19,6 +19,7 @@ internal sealed class WallpapersTab(
     private const int VISIBLE_WALLPAPER_COUNT = COLUMNS * ROWS;
 
     private readonly Lock _stateLock = new();
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
     private readonly Dictionary<int, ModulesCommon.BoxState> _buttonsState = new();
     private readonly TextInputCoordinator.Input _queryInput = inputs.Create(
         "",
@@ -187,7 +188,16 @@ internal sealed class WallpapersTab(
                     grid,
                     firstIndex / COLUMNS,
                     (totalCount + COLUMNS - 1) / COLUMNS,
-                    ROWS),
+                    ROWS,
+                    first =>
+                    {
+                        lock (_stateLock)
+                        {
+                            _firstIndex = first * COLUMNS;
+                            _selectedIndex = Math.Clamp(_selectedIndex, _firstIndex,
+                                Math.Min(totalCount - 1, _firstIndex + VISIBLE_WALLPAPER_COUNT - 1));
+                        }
+                    }, _scrollbarDrag),
             ],
         };
     }

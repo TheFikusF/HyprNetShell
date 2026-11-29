@@ -6,64 +6,69 @@ namespace HyprNetShell.Core.Features.KdeConnect.Protocol;
 
 internal static class KdeConnectProtocol
 {
-    internal const int Version = 8;
-    internal const int DiscoveryPort = 1716;
-    internal const int LastPort = 1764;
-    internal const int MaximumIdentityBytes = 8 * 1024;
-    internal const int MaximumPacketBytes = 32 * 1024 * 1024;
+    internal const int VERSION = 8;
+    internal const int DISCOVERY_PORT = 1716;
+    internal const int LAST_PORT = 1764;
+    internal const int MAXIMUM_IDENTITY_BYTES = 8 * 1024;
+    internal const int MAXIMUM_PACKET_BYTES = 32 * 1024 * 1024;
 
-    internal const string IdentityType = "kdeconnect.identity";
-    internal const string PairType = "kdeconnect.pair";
-    internal const string BatteryType = "kdeconnect.battery";
-    internal const string BatteryRequestType = "kdeconnect.battery.request";
-    internal const string ClipboardType = "kdeconnect.clipboard";
-    internal const string ClipboardConnectType = "kdeconnect.clipboard.connect";
+    internal const string IDENTITY_TYPE = "kdeconnect.identity";
+    internal const string PAIR_TYPE = "kdeconnect.pair";
+    internal const string BATTERY_TYPE = "kdeconnect.battery";
+    internal const string BATTERY_REQUEST_TYPE = "kdeconnect.battery.request";
+    internal const string CLIPBOARD_TYPE = "kdeconnect.clipboard";
+    internal const string CLIPBOARD_CONNECT_TYPE = "kdeconnect.clipboard.connect";
+
+    internal const string NOTIFICATION_TYPE = "kdeconnect.notification";
+    internal const string NOTIFICATION_REQUEST_TYPE = "kdeconnect.notification.request";
 
     internal static readonly string[] IncomingCapabilities =
     [
-        BatteryType,
-        ClipboardType,
-        ClipboardConnectType,
+        BATTERY_TYPE,
+        NOTIFICATION_TYPE,
+        CLIPBOARD_TYPE,
+        CLIPBOARD_CONNECT_TYPE,
     ];
 
     internal static readonly string[] OutgoingCapabilities =
     [
-        BatteryRequestType,
-        ClipboardType,
-        ClipboardConnectType,
+        BATTERY_REQUEST_TYPE,
+        NOTIFICATION_REQUEST_TYPE,
+        CLIPBOARD_TYPE,
+        CLIPBOARD_CONNECT_TYPE,
     ];
 
     internal static byte[] CreateDiscoveryIdentity(
         string deviceId,
         string deviceName,
-        int tcpPort) => CreatePacket(IdentityType, writer =>
+        int tcpPort) => CreatePacket(IDENTITY_TYPE, writer =>
         {
             writer.WriteString("deviceId", deviceId);
             writer.WriteString("deviceName", deviceName);
-            writer.WriteNumber("protocolVersion", Version);
+            writer.WriteNumber("protocolVersion", VERSION);
             writer.WriteNumber("tcpPort", tcpPort);
         });
 
     internal static byte[] CreateConnectionIdentity(
         string deviceId,
         string deviceName,
-        string targetDeviceId) => CreatePacket(IdentityType, writer =>
+        string targetDeviceId) => CreatePacket(IDENTITY_TYPE, writer =>
         {
             writer.WriteString("deviceId", deviceId);
             writer.WriteString("deviceName", deviceName);
-            writer.WriteNumber("protocolVersion", Version);
+            writer.WriteNumber("protocolVersion", VERSION);
             writer.WriteString("targetDeviceId", targetDeviceId);
-            writer.WriteNumber("targetProtocolVersion", Version);
+            writer.WriteNumber("targetProtocolVersion", VERSION);
         });
 
     internal static byte[] CreateIdentity(
         string deviceId,
         string deviceName,
-        string deviceType) => CreatePacket(IdentityType, writer =>
+        string deviceType) => CreatePacket(IDENTITY_TYPE, writer =>
         {
             writer.WriteString("deviceId", deviceId);
             writer.WriteString("deviceName", deviceName);
-            writer.WriteNumber("protocolVersion", Version);
+            writer.WriteNumber("protocolVersion", VERSION);
             writer.WriteString("deviceType", deviceType);
             WriteStrings(writer, "incomingCapabilities", IncomingCapabilities);
             WriteStrings(writer, "outgoingCapabilities", OutgoingCapabilities);
@@ -128,7 +133,7 @@ internal static class KdeConnectProtocol
     internal static bool TryReadIdentity(KdeConnectPacket packet, out KdeConnectIdentity identity)
     {
         identity = default;
-        if (!string.Equals(packet.Type, IdentityType, StringComparison.Ordinal) ||
+        if (!string.Equals(packet.Type, IDENTITY_TYPE, StringComparison.Ordinal) ||
             !TryGetString(packet.Body, "deviceId", out var id) ||
             !TryGetString(packet.Body, "deviceName", out var name) ||
             !packet.Body.TryGetProperty("protocolVersion", out var versionElement) ||
@@ -232,6 +237,16 @@ internal sealed class KdeConnectPacket : IDisposable
     internal JsonElement Body
     {
         get;
+    }
+
+    internal bool TryGetPayload(out int port, out int size)
+    {
+        var root = _document.RootElement;
+        port = size = 0;
+        return root.TryGetProperty("payloadSize", out var length) && length.ValueKind == JsonValueKind.Number &&
+            length.TryGetInt32(out size) && root.TryGetProperty("payloadTransferInfo", out var transfer) &&
+            transfer.ValueKind == JsonValueKind.Object && transfer.TryGetProperty("port", out var endpoint) &&
+            endpoint.ValueKind == JsonValueKind.Number && endpoint.TryGetInt32(out port);
     }
 
     internal KdeConnectPacket(JsonDocument document, long id, string type, JsonElement body)

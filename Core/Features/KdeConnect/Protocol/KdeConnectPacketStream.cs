@@ -15,9 +15,9 @@ internal sealed class KdeConnectPacketStream : IDisposable
 
     internal async Task<KdeConnectPacket> ReadAsync(
         CancellationToken cancellationToken,
-        int maximumBytes = KdeConnectProtocol.MaximumPacketBytes)
+        int maximumBytes = KdeConnectProtocol.MAXIMUM_PACKET_BYTES)
     {
-        if (maximumBytes <= 0 || maximumBytes > KdeConnectProtocol.MaximumPacketBytes)
+        if (maximumBytes <= 0 || maximumBytes > KdeConnectProtocol.MAXIMUM_PACKET_BYTES)
         {
             throw new ArgumentOutOfRangeException(nameof(maximumBytes));
         }
@@ -57,6 +57,11 @@ internal sealed class KdeConnectPacketStream : IDisposable
             var read = await _stream.ReadAsync(_buffer.AsMemory(_end), cancellationToken);
             if (read == 0)
             {
+                if (_start != _end)
+                {
+                    throw new InvalidDataException("KDE Connect peer closed in the middle of a packet.");
+                }
+
                 throw new EndOfStreamException("KDE Connect peer closed the connection.");
             }
             _end += read;
@@ -65,7 +70,7 @@ internal sealed class KdeConnectPacketStream : IDisposable
 
     internal async Task WriteAsync(ReadOnlyMemory<byte> framedPacket, CancellationToken cancellationToken)
     {
-        if (framedPacket.Length > KdeConnectProtocol.MaximumPacketBytes)
+        if (framedPacket.Length > KdeConnectProtocol.MAXIMUM_PACKET_BYTES)
         {
             throw new InvalidDataException("KDE Connect packet exceeds the size limit.");
         }
@@ -96,7 +101,7 @@ internal sealed class KdeConnectPacketStream : IDisposable
             return;
         }
 
-        var nextSize = Math.Min(_buffer.Length * 2, KdeConnectProtocol.MaximumPacketBytes);
+        var nextSize = Math.Min(_buffer.Length * 2, KdeConnectProtocol.MAXIMUM_PACKET_BYTES);
         Array.Resize(ref _buffer, nextSize);
     }
 

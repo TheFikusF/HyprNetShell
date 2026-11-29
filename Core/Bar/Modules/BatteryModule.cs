@@ -7,12 +7,52 @@ using HyprNetShell.GUI.Layout;
 using HyprNetShell.GUI.Layout.Nodes;
 using HyprNetShell.Rendering;
 using HyprNetShell.Rendering.Primitives;
+using HyprNetShell.Rendering.Renderers;
 using HyprNetShell.Native.Interop.Authorization;
 
 namespace HyprNetShell.Core.Bar.Modules;
 
 internal sealed class BatteryModule : IDrawableModule, IDisposable
 {
+    private sealed class BatteryBodyNode(float cordFill) : BoxNode(new Style(), verticalAlignment: ItemsAlignment.Center)
+    {
+        private const float CORD_ANCHOR_INSET = 72f;
+
+        public override void Draw(IRenderApi renderer, int x, int y)
+        {
+            if (cordFill > 0f)
+            {
+                DrawCord(renderer, x, y);
+            }
+
+            base.Draw(renderer, x, y);
+        }
+
+        private void DrawCord(IRenderApi renderer, int x, int y)
+        {
+            var border = ThemeManager.Current.Border;
+            var startX = Math.Max(0f, renderer.Width - CORD_ANCHOR_INSET);
+            var endX = x + Width - 1f;
+            var endY = y + Height * 0.5f;
+            Span<Point> cord = stackalloc Point[33];
+            for (var i = 0; i < cord.Length; i++)
+            {
+                var t = (float)i / (cord.Length - 1);
+                var remaining = 1f - t;
+                var blend = t * t * (3f - 2f * t);
+                var envelope = MathF.Sin(MathF.PI * t);
+                var wave = 3f * MathF.Sin(4f * MathF.PI * t) * envelope * envelope;
+                var bend = 18f * t * t * remaining;
+                cord[i] = new Point(
+                    startX + (endX - startX) * blend + bend + wave,
+                    endY * (blend + 1.2f * t * remaining * remaining));
+            }
+
+            renderer.StrokePath(cord, border.Width, border.Color.PushOpacity(Opacity), cordFill,
+                Color.Black with { A = 0.45f * Opacity }, 4f, new Point(1f, 2f));
+        }
+    }
+
     private const string POPUP_ID = "battery_module";
     private const int BATTERY_TRACK_WIDTH = 74;
 
@@ -43,6 +83,7 @@ internal sealed class BatteryModule : IDrawableModule, IDisposable
     private CancellationTokenSource? _popupLifetime;
     private Task? _chargeLimitWrite;
     private bool _disposed;
+    private float _cordProgress;
 
     private bool ChargeLimitWritePending => _chargeLimitWrite is { IsCompleted: false };
 
@@ -76,6 +117,8 @@ internal sealed class BatteryModule : IDrawableModule, IDisposable
             CloseChargeLimitSession();
         }
 
+        var cordStep = battery.IsPluggedIn ? Renderer.DeltaTime : -Renderer.DeltaTime;
+        _cordProgress = Math.Clamp(_cordProgress + cordStep / 0.4f, 0f, 1f);
         var devices = _deviceBatteries.Snapshot;
         return _node.Draw([BuildStateModule(battery)], () => BuildPopup(battery, devices));
     }
@@ -114,8 +157,9 @@ internal sealed class BatteryModule : IDrawableModule, IDisposable
         var percentage = battery.Percentage;
         // var percentage = (float)(Environment.TickCount64 % 2600 / 2600.0) * 100;
 
-        return new BoxNode(new Style(), verticalAlignment: ItemsAlignment.Center)
-        {
+        var cordFill = _cordProgress * _cordProgress * (3f - 2f * _cordProgress);
+        return new BatteryBodyNode(cordFill)
+{
             new BoxNode(80, 14 + 8 + 8)
             {
                 Direction = Direction.Horizontal,
@@ -284,7 +328,11 @@ internal sealed class BatteryModule : IDrawableModule, IDisposable
         Children =
         [
             ModulesCommon.BuildTextWithIcon(Icons.Info, "Battery"),
-            BuildRow("Device", battery.Device),
+            new BoxNode(Style.Spacer, ItemsAlignment.Spread, ItemsAlignment.Center)
+            {
+                ModulesCommon.BuildTextWithIcon(Icons.Laptop, "Device"),
+                new TextNode(battery.Device),
+            },
             new BoxNode(Style.Spacer, ItemsAlignment.Spread, ItemsAlignment.Center)
             {
                 new TextNode("Capacity"),
@@ -392,15 +440,19 @@ internal sealed class BatteryModule : IDrawableModule, IDisposable
                 : ThemeManager.Current.Text;
             yield return new BoxNode(Style.Spacer, ItemsAlignment.Spread, ItemsAlignment.Center)
             {
-                new BoxNode
+                new BoxNode(new Style { Spacing = 8 }, verticalAlignment: ItemsAlignment.Center)
                 {
-                    Direction = Direction.Vertical,
-                    Style = new Style { Spacing = 2 },
-                    Children =
-                    [
-                        new TextNode(device.Name),
-                        new TextNode(SourceLabel(device.Source), ThemeManager.Current.Text.SmallSize, ThemeManager.Current.Text.MutedColor),
-                    ],
+                    new ImageNode(DeviceIcon(device), color: ThemeManager.Current.Text),
+                    new BoxNode
+                    {
+                        Direction = Direction.Vertical,
+                        Style = new Style { Spacing = 2 },
+                        Children =
+                        [
+                            new TextNode(device.Name),
+                            new TextNode(SourceLabel(device.Source), ThemeManager.Current.Text.SmallSize, ThemeManager.Current.Text.MutedColor),
+                        ],
+                    },
                 },
                 ModulesCommon.BuildTextWithIcon(device.IsCharging is true ? Icons.BatteryCharging : BatteryLevelIcon(device.Percentage),
                     $"{device.Percentage}%",
@@ -408,6 +460,13 @@ internal sealed class BatteryModule : IDrawableModule, IDisposable
             };
         }
     }
+
+    private static SvgAsset DeviceIcon(DeviceBatterySnapshot device) => device.Source switch {
+        DeviceBatterySource.Laptop => Icons.Laptop,
+        DeviceBatterySource.Bluetooth => BluetoothUi.DeviceIcon(device.BluetoothIcon),
+        DeviceBatterySource.KdeConnect => Icons.Smartphone,
+        _ => Icons.Laptop,
+    };
 
     private static string SourceLabel(DeviceBatterySource source) => source switch {
         DeviceBatterySource.Laptop => "Laptop battery",

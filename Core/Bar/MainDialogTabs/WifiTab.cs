@@ -21,6 +21,7 @@ internal sealed class WifiTab : IMainDialogTab, IDisposable
     private readonly TextInputCoordinator inputs;
 
     private readonly Lock _stateLock = new();
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Dictionary<string, ModulesCommon.BoxState> _rowStates = [];
     private readonly Dictionary<string, ActionButton> _buttonStates = [];
@@ -261,7 +262,15 @@ internal sealed class WifiTab : IMainDialogTab, IDisposable
             content,
             firstIndex,
             networks.Count,
-            VISIBLE_NETWORK_COUNT);
+            VISIBLE_NETWORK_COUNT,
+            first =>
+            {
+                lock (_stateLock)
+                {
+                    _firstIndex = first;
+                    _selectedIndex = Math.Clamp(_selectedIndex, first, first + VISIBLE_NETWORK_COUNT - 1);
+                }
+            }, _scrollbarDrag);
     }
 
     private BoxNode BuildNetworkRow(WifiNetworkSnapshot network, int index, bool busy)

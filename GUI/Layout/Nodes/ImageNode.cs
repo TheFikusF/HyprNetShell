@@ -5,20 +5,16 @@ namespace HyprNetShell.GUI.Layout.Nodes;
 
 public class ImageNode : Node
 {
-    public override int Width
-    {
-        get;
-    }
-    public override int Height
-    {
-        get;
-    }
-    private readonly string? _imagePath;
-    private readonly RawImageData? _rawImage;
-    private readonly EncodedImageData? _encodedImage;
-    private readonly SvgAsset? _svgAsset;
+    private readonly record struct FileImage(string Path, bool LoadAsync);
+    private union ImageSource(FileImage, RawImageData, EncodedImageData, SvgAsset);
+
+    private readonly ImageSource _source;
     private readonly Color? _color;
-    private readonly bool _loadAsync;
+
+    public override int Width { get; }
+    public override int Height { get; }
+
+    public float CornerRadius { get; init; }
 
     public float RotationRadians
     {
@@ -32,16 +28,15 @@ public class ImageNode : Node
         Color? multiplicativeColor = null,
         bool loadAsync = false)
     {
-        _imagePath = imagePath;
+        _source = new FileImage(imagePath, loadAsync);
         _color = multiplicativeColor ?? Color.White;
-        _loadAsync = loadAsync;
         Width = width;
         Height = height;
     }
 
     public ImageNode(SvgAsset svgAsset, int? width = null, int? height = null, Color? color = null)
     {
-        _svgAsset = svgAsset;
+        _source = svgAsset;
         _color = color;
         Width = width ?? ThemeManager.Current.IconSize;
         Height = height ?? ThemeManager.Current.IconSize;
@@ -49,7 +44,7 @@ public class ImageNode : Node
 
     public ImageNode(RawImageData image, int width, int height, Color? multiplicativeColor = null)
     {
-        _rawImage = image;
+        _source = image;
         _color = multiplicativeColor ?? Color.White;
         Width = width;
         Height = height;
@@ -57,7 +52,7 @@ public class ImageNode : Node
 
     public ImageNode(EncodedImageData image, int width, int height, Color? multiplicativeColor = null)
     {
-        _encodedImage = image;
+        _source = image;
         _color = multiplicativeColor ?? Color.White;
         Width = width;
         Height = height;
@@ -68,21 +63,21 @@ public class ImageNode : Node
         UpdateInteractionState(x, y);
         Layout.AddInputRegion(new Rect(x, y, Width, Height));
         var rect = new Rect(x, y, Width, Height);
-        if (_svgAsset is not null)
+
+        switch (_source)
         {
-            renderer.DrawImage(_svgAsset, rect, _color, RotationRadians, Opacity);
-        }
-        else if (_rawImage is not null)
-        {
-            renderer.DrawImage(_rawImage, rect, _color!.Value.PushOpacity(Opacity), RotationRadians);
-        }
-        else if (_encodedImage is not null)
-        {
-            renderer.DrawImage(_encodedImage, rect, _color!.Value.PushOpacity(Opacity), RotationRadians);
-        }
-        else if (_imagePath is not null)
-        {
-            renderer.DrawImage(_imagePath, rect, _color!.Value.PushOpacity(Opacity), _loadAsync, RotationRadians);
+            case SvgAsset svg:
+                renderer.DrawImage(svg, rect, _color, RotationRadians, Opacity);
+                break;
+            case RawImageData raw:
+                renderer.DrawImage(raw, rect, _color!.Value.PushOpacity(Opacity), RotationRadians);
+                break;
+            case EncodedImageData encoded:
+                renderer.DrawImage(encoded, rect, _color!.Value.PushOpacity(Opacity), RotationRadians);
+                break;
+            case FileImage file when file.Path is not null:
+                renderer.DrawImage(file.Path, rect, _color!.Value.PushOpacity(Opacity), file.LoadAsync, RotationRadians, CornerRadius);
+                break;
         }
     }
 }

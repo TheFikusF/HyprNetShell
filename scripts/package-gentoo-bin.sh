@@ -7,7 +7,7 @@ if [ "$#" -lt 1 ] || [ "$#" -gt 3 ]; then
 fi
 
 version=$1
-publish_directory=${2:-bin/Release/net10.0/linux-x64/publish}
+publish_directory=${2:-bin/Release/net11.0/linux-x64/publish}
 output_directory=${3:-dist}
 archive_name="HyprNetShell-${version}-linux-x64.tar.xz"
 package_directory="HyprNetShell-${version}-linux-x64"

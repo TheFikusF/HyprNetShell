@@ -23,6 +23,7 @@ public sealed class DropdownNode : Node
     private readonly SvgAsset _checkIcon;
     private readonly Action<int> _onSelected;
     private readonly Ref<bool> _triggerHovered = new();
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
     private readonly Ref<bool>[] _optionHovered;
     private readonly Color[] _optionBackgrounds;
     private Color _triggerBackground;
@@ -195,6 +196,7 @@ public sealed class DropdownNode : Node
         {
             _isOpen = !_isOpen;
             _alignSelectedOption = _isOpen;
+            _scrollbarDrag.Offset = null;
         },
         Style = ButtonStyle(_triggerBackground) with { Padding = new Insets(12, 7) },
         Children =
@@ -226,7 +228,7 @@ public sealed class DropdownNode : Node
         {
             children.Add(new ScrollbarNode(contentHeight, _firstVisibleOption, _options.Count,
                 visibleCount, ThemeManager.Current.Panel, ThemeManager.Current.Text.MutedColor,
-                SCROLLBAR_WIDTH));
+                first => _firstVisibleOption = first, _scrollbarDrag, SCROLLBAR_WIDTH));
         }
 
         return new BoxNode(width, height) {

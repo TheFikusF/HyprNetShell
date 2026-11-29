@@ -25,7 +25,9 @@ internal sealed class ClipboardManagerTab(
     }
 
     private const int FUZZY_SCORE_CUTOFF = 35;
+
     private readonly Dictionary<string, ClipboardButtonState> _buttonsState = new();
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
     private readonly TextInputCoordinator.Input _queryInput = inputs.Create(
         "", "", "Search clipboard history...", 4096, alwaysActive: true);
     private IReadOnlyList<ClipboardHistoryEntry> _entries = [];
@@ -102,7 +104,8 @@ internal sealed class ClipboardManagerTab(
                         Style = new Style { Spacing = 8 },
                         Children = [.._filteredEntries.VisibleItems(_firstIndex).Select(item => BuildRow(item.Item, item.Index))],
                     },
-                    _firstIndex, _filteredEntries.Count, BoundedListUi.DEFAULT_VISIBLE_ITEM_COUNT),
+                    _firstIndex, _filteredEntries.Count, BoundedListUi.DEFAULT_VISIBLE_ITEM_COUNT,
+                    first => _firstIndex = first, _scrollbarDrag),
             ],
         };
     }
@@ -146,7 +149,7 @@ internal sealed class ClipboardManagerTab(
                     Flex = 1,
                     HorizontalAlignment = ItemsAlignment.Stretch,
                     VerticalAlignment = ItemsAlignment.Center,
-                    Children = [new TextNode(entry.Preview, wrapping: TextWrapping.Wrap, maxLines: 5)],
+                    Children = [new TextNode(DisplayPreview.Bound(entry.Preview), wrapping: TextWrapping.Wrap, maxLines: 5)],
                 },
                 new BoxNode(height: 32)
                 {
@@ -166,6 +169,7 @@ internal sealed class ClipboardManagerTab(
             ],
         };
     }
+
 
     private DropdownNode BuildDateDropdown()
     {

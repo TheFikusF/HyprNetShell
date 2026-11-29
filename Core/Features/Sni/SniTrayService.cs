@@ -175,8 +175,8 @@ internal sealed class SniTrayService : IBarDataService, IDisposable
         var iconPath = ResolveIconPath(properties.StringValue("IconThemePath"), iconName, appId, bus, title)
                        ?? WriteIconPixmap(id, properties);
         var menuPath = properties.ObjectPathValue("Menu");
-        var menu = await ReadMenuAsync(id, title, bus, menuPath, cancellationToken);
-        return new TrayItemSnapshot(id, title, iconPath ?? "", menu, bus, path, menuPath);
+        var menuRows = await ReadMenuRowsAsync(bus, menuPath, cancellationToken);
+        return new TrayItemSnapshot(id, title, iconPath ?? "", menuRows, bus, path, menuPath);
     }
 
     private async Task<Dictionary<string, VariantValue>?> ReadPropertiesAsync(
@@ -205,16 +205,14 @@ internal sealed class SniTrayService : IBarDataService, IDisposable
         return null;
     }
 
-    private async Task<PopupSnapshot?> ReadMenuAsync(
-        string id,
-        string title,
+    private async Task<IReadOnlyList<TrayMenuRow>> ReadMenuRowsAsync(
         string bus,
         string menuPath,
         CancellationToken cancellationToken)
     {
         if (_connection is null || string.IsNullOrWhiteSpace(menuPath) || menuPath == "/")
         {
-            return null;
+            return [];
         }
 
         try
@@ -250,11 +248,19 @@ internal sealed class SniTrayService : IBarDataService, IDisposable
                     }),
                 cancellationToken);
 
-            var rows = new List<PopupRowSnapshot>();
+            var rows = new List<TrayMenuRow>();
             AppendMenuRows(rows, root.Children, 0);
-            return rows.Count == 0 ? null : new PopupSnapshot(id, title, rows);
+            return rows;
         }
-        catch { return null; }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return [];
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Warning("Tray", $"Could not read menu layout at {bus}{menuPath}", exception);
+            return [];
+        }
     }
 
     private static MenuNode? ParseMenuNode(VariantValue raw)
@@ -276,7 +282,7 @@ internal sealed class SniTrayService : IBarDataService, IDisposable
         return new MenuNode(id, dictionary, children);
     }
 
-    private static void AppendMenuRows(List<PopupRowSnapshot> rows, IReadOnlyList<MenuNode> nodes, int depth)
+    private static void AppendMenuRows(List<TrayMenuRow> rows, IReadOnlyList<MenuNode> nodes, int depth)
     {
         foreach (var node in nodes)
         {
@@ -287,7 +293,7 @@ internal sealed class SniTrayService : IBarDataService, IDisposable
 
             if (node.Properties.StringValue("type").Equals("separator", StringComparison.OrdinalIgnoreCase))
             {
-                rows.Add(new PopupRowSnapshot("", PopupRowKind.Separator, false));
+                rows.Add(new TrayMenuRow("", TrayMenuRowKind.Separator, false));
                 continue;
             }
             var label = CleanMenuLabel(node.Properties.StringValue("label"));
@@ -303,7 +309,7 @@ internal sealed class SniTrayService : IBarDataService, IDisposable
 
             var submenu = node.Children.Count > 0 ||
                           node.Properties.StringValue("children-display").Equals("submenu", StringComparison.OrdinalIgnoreCase);
-            rows.Add(new PopupRowSnapshot(label, submenu ? PopupRowKind.Header : PopupRowKind.Action,
+            rows.Add(new TrayMenuRow(label, submenu ? TrayMenuRowKind.Header : TrayMenuRowKind.Action,
                 BoolValue(node.Properties, "enabled", true) && !submenu, submenu ? null : node.Id));
             if (submenu)
             {

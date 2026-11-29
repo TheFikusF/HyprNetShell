@@ -10,13 +10,14 @@ public sealed class ScrollableTextNode : Node, IWidthBoundNode, IHeightBoundNode
     private const int DEFAULT_HEIGHT = 240;
     private const int SCROLLBAR_WIDTH = 8;
     private const int SCROLLBAR_GAP = 8;
-    private const int MINIMUM_THUMB_HEIGHT = 20;
+
     private const int WHEEL_LINES = 4;
 
     private readonly int? _width;
     private readonly int? _height;
     private readonly float? _fontSize;
     private readonly Color? _color;
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
 
     private string _text;
     private int _resolvedWidth = DEFAULT_WIDTH;
@@ -25,8 +26,7 @@ public sealed class ScrollableTextNode : Node, IWidthBoundNode, IHeightBoundNode
     private int _cachedWidth;
     private float _cachedFontSize;
     private int _firstVisibleLine;
-    private bool _dragging;
-    private float _dragOffset;
+
 
     public override int Width => _width ?? _resolvedWidth;
     public override int Height => _height ?? _resolvedHeight;
@@ -102,7 +102,7 @@ public sealed class ScrollableTextNode : Node, IWidthBoundNode, IHeightBoundNode
     public void ScrollToStart()
     {
         _firstVisibleLine = 0;
-        _dragging = false;
+        _scrollbarDrag.Offset = null;
     }
 
     public override void Draw(IRenderApi renderer, int x, int y)
@@ -124,7 +124,7 @@ public sealed class ScrollableTextNode : Node, IWidthBoundNode, IHeightBoundNode
         var textWidth = Math.Max(0, contentWidth - SCROLLBAR_WIDTH - SCROLLBAR_GAP);
         if (textWidth == 0 || visibleLines == 0)
         {
-            _dragging = false;
+            _scrollbarDrag.Offset = null;
             return;
         }
 
@@ -140,17 +140,8 @@ public sealed class ScrollableTextNode : Node, IWidthBoundNode, IHeightBoundNode
         _firstVisibleLine = Math.Clamp(_firstVisibleLine, 0, maximumFirstLine);
         var trackX = x + left + contentWidth - SCROLLBAR_WIDTH;
         var trackY = y + top;
-        var thumbHeight = Math.Clamp(
-            contentHeight * (float)visibleLines / Math.Max(1, lines.Count),
-            Math.Min(MINIMUM_THUMB_HEIGHT, contentHeight), contentHeight);
-        var travel = contentHeight - thumbHeight;
-        var thumbY = trackY + travel * _firstVisibleLine / Math.Max(1, maximumFirstLine);
         var input = Layout.Input;
         var acceptsInput = !Layout.IsLowerLayerClickBlocked;
-        if (!input.PointerDown || !acceptsInput || maximumFirstLine == 0)
-        {
-            _dragging = false;
-        }
 
         if (acceptsInput && LastHovered && float.IsFinite(input.ScrollDelta) && input.ScrollDelta != 0)
         {
@@ -159,20 +150,13 @@ public sealed class ScrollableTextNode : Node, IWidthBoundNode, IHeightBoundNode
                 _firstVisibleLine + Math.Sign(input.ScrollDelta) * WHEEL_LINES, 0, maximumFirstLine);
         }
 
-        if (acceptsInput && maximumFirstLine > 0 && input.PointerPressed &&
-            input.Contains(new Rect(trackX, trackY, SCROLLBAR_WIDTH, contentHeight)))
+        var scrollbar = new ScrollbarNode(contentHeight, _firstVisibleLine, lines.Count,
+            visibleLines, theme.Panel, theme.Text.MutedColor,
+            first => _firstVisibleLine = first, _scrollbarDrag, SCROLLBAR_WIDTH)
         {
-            _dragging = true;
-            _dragOffset = input.PointerY >= thumbY && input.PointerY <= thumbY + thumbHeight
-                ? input.PointerY - thumbY
-                : thumbHeight / 2;
-        }
-
-        if (_dragging && input.HasPointer && travel > 0)
-        {
-            var progress = Math.Clamp((input.PointerY - trackY - _dragOffset) / travel, 0, 1);
-            _firstVisibleLine = (int)MathF.Round(progress * maximumFirstLine);
-        }
+            Opacity = inheritedOpacity,
+        };
+        scrollbar.Draw(renderer, trackX, trackY);
 
         var color = (_color ?? theme.Text.Color).PushOpacity(inheritedOpacity);
         var end = Math.Min(lines.Count, _firstVisibleLine + visibleLines);
@@ -183,13 +167,5 @@ public sealed class ScrollableTextNode : Node, IWidthBoundNode, IHeightBoundNode
                 fontSize, color);
         }
 
-        if (maximumFirstLine > 0)
-        {
-            var scrollbar = new ScrollbarNode(contentHeight, _firstVisibleLine, lines.Count,
-                visibleLines, theme.Panel, theme.Text.MutedColor, SCROLLBAR_WIDTH) {
-                Opacity = inheritedOpacity
-            };
-            scrollbar.Draw(renderer, trackX, trackY);
-        }
     }
 }

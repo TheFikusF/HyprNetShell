@@ -15,7 +15,7 @@ dotnet publish HyprNetShell.csproj \
 The generated archive is:
 
 ```text
-bin/Release/net10.0/linux-x64/publish/HyprNetShell-0.1.0-linux-x64.tar.xz
+bin/Release/net11.0/linux-x64/publish/HyprNetShell-0.1.0-linux-x64.tar.xz
 ```
 
 To package an already-existing publish directory manually instead, run:
@@ -37,7 +37,7 @@ A different publish or output directory may be supplied as the second and third 
 For a local installation, copy the exact archive into the configured Portage distfiles directory and generate its Manifest:
 
 ```bash
-sudo cp bin/Release/net10.0/linux-x64/publish/HyprNetShell-0.1.0-linux-x64.tar.xz /var/cache/distfiles/
+sudo cp bin/Release/net11.0/linux-x64/publish/HyprNetShell-0.1.0-linux-x64.tar.xz /var/cache/distfiles/
 ebuild --force packaging/gentoo/gui-apps/hyprnetshell-bin/hyprnetshell-bin-0.1.0.ebuild manifest
 ```
 

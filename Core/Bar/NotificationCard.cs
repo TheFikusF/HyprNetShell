@@ -12,19 +12,18 @@ namespace HyprNetShell.Core.Bar;
 
 internal static class NotificationCard
 {
+    private readonly record struct CardAction(string Label, Action Invoke);
+
     internal sealed class State
     {
         public ModulesCommon.BoxState Content { get; } = new();
         public ModulesCommon.BoxState CloseButton { get; } = new();
-        public Dictionary<string, ModulesCommon.BoxState> ActionButtons { get; } = new();
-        public bool ContentInitialized
-        {
-            get; set;
-        }
-        public bool CloseButtonInitialized
-        {
-            get; set;
-        }
+        public Dictionary<int, ModulesCommon.BoxState> ActionButtons { get; } = [];
+        public NotificationSnapshot? CopySource { get; set; }
+        public NotificationCopyActions.Item[] CopyItems { get; set; } = [];
+        public int ActionIndex { get; set; }
+        public bool ContentInitialized { get; set; }
+        public bool CloseButtonInitialized { get; set; }
     }
 
     private static readonly AppIconResolver IconResolver = new();
@@ -94,12 +93,13 @@ internal static class NotificationCard
         }
         state.Content.UpdateColor(ThemeManager.Current.Panel with { A = 0.3f });
 
+        var title = DisplayPreview.Bound(notification.Title);
         TextNode[] children = string.IsNullOrWhiteSpace(notification.Body)
-            ? [new TextNode(notification.Title, wrapping: TextWrapping.Wrap, maxLines: 3)]
+            ? [new TextNode(title, wrapping: TextWrapping.Wrap, maxLines: 3)]
             :
             [
-                new TextNode(notification.Title, ThemeManager.Current.Text.HeaderSize, wrapping: TextWrapping.Ellipsis),
-                new TextNode(notification.Body, wrapping: TextWrapping.Wrap, maxLines: 3),
+                new TextNode(title, ThemeManager.Current.Text.HeaderSize, wrapping: TextWrapping.Ellipsis),
+                new TextNode(DisplayPreview.Bound(notification.Body), wrapping: TextWrapping.Wrap, maxLines: 3),
             ];
 
         return new BoxNode {
@@ -130,7 +130,7 @@ internal static class NotificationCard
                             ? (List<TextNode>)
                             [
                                 new TextNode(
-                                    notification.AppName,
+                                    DisplayPreview.Bound(notification.AppName),
                                     ThemeManager.Current.Text.SmallSize,
                                     ThemeManager.Current.Text.MutedColor,
                                     wrapping: TextWrapping.Ellipsis),
@@ -185,6 +185,7 @@ internal static class NotificationCard
             state.CloseButton.Background = ThemeManager.Current.Panel;
             state.CloseButtonInitialized = true;
         }
+
         state.CloseButton.UpdateColor(ThemeManager.Current.Panel);
         return new BoxNode(22, 22) {
             HorizontalAlignment = ItemsAlignment.Center,
@@ -204,45 +205,70 @@ internal static class NotificationCard
         NotificationSnapshot notification,
         NotificationService service, State state)
     {
-        var actions = notification.Actions
-            .Where(action => action.Key != "default")
-            .ToArray();
+        if (!ReferenceEquals(state.CopySource, notification))
+        {
+            state.CopySource = notification;
+            state.CopyItems = NotificationCopyActions.Find(notification);
+        }
+
+        CardAction[] actions =
+        [
+            ..notification.Actions.Where(action => action.Key != "default")
+                .Select(action => new CardAction(action.Label, () => service.InvokeAction(notification.Id, action.Key))),
+            ..state.CopyItems.Select(item => new CardAction($"Copy {item.Kind}: {item.Value}", () => service.CopyValue(item))),
+        ];
+
         if (actions.Length == 0)
         {
             yield break;
         }
 
+        const int VISIBLE_ACTIONS = 4;
+        state.ActionIndex = Math.Clamp(state.ActionIndex, 0, actions.Length - 1);
+        var first = Math.Clamp(state.ActionIndex - 1, 0, Math.Max(0, actions.Length - VISIBLE_ACTIONS));
         yield return new BoxNode {
-            Direction = Direction.Vertical,
+            Direction = Direction.Horizontal,
             HorizontalAlignment = ItemsAlignment.Stretch,
+            OnScroll = actions.Length > 1
+                ? delta => state.ActionIndex = (state.ActionIndex + (delta > 0 ? 1 : actions.Length - 1)) % actions.Length
+                : null,
+            ConsumesScroll = true,
             Style = Style.Spacer,
             Children =
             [
-                ..actions.Select(action => BuildAction(notification.Id, action, service, state)),
+                ..Enumerable.Range(first, Math.Min(VISIBLE_ACTIONS, actions.Length))
+                    .Select(index => BuildAction(actions[index], index, state)),
             ],
         };
     }
 
-    private static BoxNode BuildAction(
-        uint notificationId,
-        NotificationActionSnapshot action,
-        NotificationService service, State state)
+    private static BoxNode BuildAction(CardAction action, int index, State state)
     {
-        var buttonState = state.ActionButtons
-            .GetState(action.Key, ThemeManager.Current.Active)
-            .UpdateColor(ThemeManager.Current.Active);
-        return new BoxNode {
-            HorizontalAlignment = ItemsAlignment.Center,
-            OnClick = () => service.InvokeAction(notificationId, action.Key),
+        var selected = index == state.ActionIndex;
+        var background = selected ? ThemeManager.Current.Active : ThemeManager.Current.Panel;
+        var buttonState = state.ActionButtons.GetState(index, background).UpdateColor(background);
+        return new BoxNode() {
+            Flex = selected ? 1 : 0,
+            HorizontalAlignment = selected ? ItemsAlignment.Stretch : ItemsAlignment.Center,
+            VerticalAlignment = ItemsAlignment.Center,
+            OnClick = action.Invoke,
             IsHovered = buttonState.Hovered,
-            Style = new Style {
-                BackgroundColor = buttonState.Background,
-                BorderRadius = 6,
-                Padding = 8,
+            Style = ModulesCommon.ModuleStyle(buttonState.Background) with {
+                BorderRadius = 8,
+                Padding = new Insets(4, 6),
+                Spacing = 8,
             },
             Children =
             [
-                new TextNode(action.Label, ThemeManager.Current.Text.SmallSize, wrapping: TextWrapping.Ellipsis),
+                new BoxNode(18, 18)
+                {
+                    Flex = 0,
+                    HorizontalAlignment = ItemsAlignment.Center,
+                    VerticalAlignment = ItemsAlignment.Center,
+                    Style = new Style { BackgroundColor = Color.Black, BorderRadius = 4 },
+                    Children = [new TextNode((index + 1).ToString(), ThemeManager.Current.Text.SmallSize)],
+                },
+                ..(selected ? new Node[] { new TextNode(DisplayPreview.Bound(action.Label), ThemeManager.Current.Text.SmallSize, wrapping: TextWrapping.Ellipsis) } : []),
             ],
         };
     }
@@ -258,17 +284,14 @@ internal static class NotificationCard
         {
             yield return new ImageNode(notification.ImageData, width, height);
         }
-
         else if (notification.StoredImage is not null)
         {
             yield return new ImageNode(notification.StoredImage, width, height);
         }
-
         else if (svgIcon is not null)
         {
             yield return new ImageNode(svgIcon, 32, 32, ThemeManager.Current.Text);
         }
-
         else if (!string.IsNullOrWhiteSpace(iconPath))
         {
             yield return new ImageNode(iconPath, 32, 32);

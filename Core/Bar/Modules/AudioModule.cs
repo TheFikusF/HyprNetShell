@@ -23,6 +23,7 @@ internal sealed class AudioModule(
     private const float LABEL_ANIMATION_DECAY = 18.0f;
     private const int LABEL_SPACING = 7;
 
+    private readonly Dictionary<(bool Input, string Id), ActionButton> _deviceButtons = [];
     private readonly Dictionary<string, Ref<bool>> _sliderDragging = [];
     private readonly Dictionary<string, Ref<float>> _muteSwitchAnimations = [];
     private readonly Dictionary<string, int> _volumeOverrides = [];
@@ -340,33 +341,31 @@ internal sealed class AudioModule(
             },
             Children =
             [
-                new BoxNode(new Style { Spacing = 8 },
+                new BoxNode(Style.Spacer,
                     horizontalAlignment: ItemsAlignment.Stretch,
                     verticalAlignment: ItemsAlignment.Center)
                 {
-                    new BoxNode(24)
-                    {
-                        HorizontalAlignment = ItemsAlignment.Center,
-                        VerticalAlignment = ItemsAlignment.Center,
-                        OnClick = device.Active ? null : () => _ = service.SetDefaultAsync(device.Id),
-                        Children =
+                    ActionButton.Build(_deviceButtons, (input, device.Id), null,
+                        () => _ = service.SetDefaultAsync(device.Id),
+                        isEnabled: !device.Active,
+                        style: ActionButton.ButtonStyle.Default with {
+                            Padding = new Insets(4, 4),
+                            DisabledOpacity = 1.0f,
+                            HorizontalAlignment = ItemsAlignment.Stretch,
+                        },
+                        flex: 1,
+                        content:
                         [
                             new RadioButtonNode(device.Active)
                             {
                                 SelectedColor = Color.Orange,
                                 UnselectedColor = ThemeManager.Current.Text.MutedColor,
                                 BackgroundColor = ThemeManager.Current.Panel,
-                            }
-                        ],
-                    },
-                    new ImageNode(DeviceIcon(device.Name, input, bluetoothDevice), 18, 18,
-                        muted ? ThemeManager.Current.Text.MutedColor : ThemeManager.Current.Text),
-                    new BoxNode
-                    {
-                        Direction = Direction.Horizontal,
-                        VerticalAlignment = ItemsAlignment.Center,
-                        Children = [new TextNode(Trim(device.Name, 30))],
-                    },
+                            },
+                            new ImageNode(DeviceIcon(device.Name, input, bluetoothDevice), 18, 18,
+                                muted ? ThemeManager.Current.Text.MutedColor : ThemeManager.Current.Text),
+                            new TextNode(device.Name, wrapping: TextWrapping.Ellipsis) { Flex = 1 },
+                        ]),
                     new BoxNode(44)
                     {
                         OnClick = () => SetMuted(device, !EffectiveMuted(device)),
@@ -592,9 +591,6 @@ internal sealed class AudioModule(
 
         return Icons.Speaker;
     }
-
-    private static string Trim(string text, int maxLength) =>
-        text.Length <= maxLength ? text : text[..Math.Max(0, maxLength - 3)] + "...";
 
     private readonly record struct NoteParticle(long SpawnedAtMs, long Sequence);
 

@@ -71,7 +71,13 @@ internal sealed class CompositeWindow : IDialogWindow
     internal void SetTabs(IReadOnlyList<IMainDialogTab> tabs)
     {
         ArgumentOutOfRangeException.ThrowIfZero(tabs.Count);
+        if (_tabs.Length > 0)
+        {
+            DeactivateTab();
+        }
+
         _tabs = [.. tabs.Select(tab => new Tab(tab))];
+        _activeTabIndex = 0;
     }
 
     public void OnOpened()
@@ -80,10 +86,7 @@ internal sealed class CompositeWindow : IDialogWindow
         ActiveTab.Activate();
     }
 
-    public void OnClosed()
-    {
-        _textInputs.Deactivate();
-    }
+    public void OnClosed() => DeactivateTab();
 
     public DialogInputResult HandleInput(DialogInput input)
     {
@@ -174,8 +177,18 @@ internal sealed class CompositeWindow : IDialogWindow
 
     private void SelectTab(int index)
     {
-        _textInputs.Deactivate();
+        DeactivateTab();
         _activeTabIndex = index;
         ActiveTab.Activate();
+    }
+
+    private void DeactivateTab()
+    {
+        if (_tabs[_activeTabIndex].InternalTab is AuthenticatorTab authenticator)
+        {
+            authenticator.Lock();
+        }
+
+        _textInputs.Deactivate();
     }
 }

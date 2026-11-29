@@ -7,10 +7,13 @@ using HyprNetShell.GUI.Layout;
 using HyprNetShell.GUI.Layout.Nodes;
 using HyprNetShell.Rendering;
 using HyprNetShell.Rendering.Primitives;
+using HyprNetShell.Native.Interop.Authorization;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace HyprNetShell.Core.Bar.MainDialogTabs;
 
-internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextInputCoordinator inputs) : IMainDialogTab, IDisposable
+internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextInputCoordinator inputs, Action closeDialog) : IMainDialogTab, IDisposable
 {
     private const int MAX_URI_LENGTH = 8192;
     private readonly AuthenticatorService _service = new();
@@ -22,7 +25,14 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
     private readonly TextInputCoordinator.Input _importInput = inputs.Create(
         "", "", "Paste an otpauth:// or otpauth-migration:// URI...", MAX_URI_LENGTH,
         clearOnEscape: true, pasteReplacesValue: true);
+    private readonly char[] _password = new char[512];
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
     private AuthenticatorCodeCopy? _codeCopy;
+    private Task<int>? _authentication;
+    private int _passwordLength;
+    private bool _acceptAuthentication;
+    private bool _unlocked;
+    private string _passwordStatus = "";
     private string _copyStatus = "";
     private int _selectedIndex;
     private int _firstIndex;
@@ -32,16 +42,44 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
     public string Id => "authenticator";
     public string Title => "Authenticator";
     public SvgAsset Icon => Icons.Lock;
+    public bool HandleScroll => false;
     private AuthenticatorCodeCopy CodeCopy => _codeCopy ??= new(_service.GenerateHotpAsync,
         code => clipboard.CopySensitiveTextAsync(code));
 
-    public void Activate()
+    public void Activate() => Lock();
+
+    internal void Lock()
     {
+        _unlocked = false;
+        _acceptAuthentication = false;
+        _passwordStatus = "";
+        _copyStatus = "";
+        _importMode = false;
+        _selectedIndex = 0;
+        _firstIndex = 0;
+        ClearPassword();
+        inputs.SetValue(_searchInput, "");
+        inputs.SetValue(_importInput, "");
+        if (inputs.IsActive(_searchInput) || inputs.IsActive(_importInput))
+        {
+            inputs.Deactivate();
+        }
+    }
+
+    private void Unlock()
+    {
+        _unlocked = true;
         SetImportMode(false);
         inputs.Configure(_searchInput, _ =>
         {
             _selectedIndex = 0;
             _firstIndex = 0;
+        }, submit: _ =>
+        {
+            ActivateSelection();
+            inputs.SetValue(_searchInput, "");
+            closeDialog();
+            return false;
         });
         inputs.Configure(_importInput, submit: _ =>
         {
@@ -56,7 +94,7 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
 
     public void MoveSelection(SelectionDirection direction)
     {
-        if (!_importMode && direction is SelectionDirection.Up or SelectionDirection.Down)
+        if (_unlocked && !_importMode && direction is SelectionDirection.Up or SelectionDirection.Down)
         {
             BoundedListUi.MoveSelection(ref _selectedIndex, ref _firstIndex,
                 direction == SelectionDirection.Up ? -1 : 1, FilterAccounts().Count);
@@ -65,6 +103,12 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
 
     public void ActivateSelection()
     {
+        if (!_unlocked)
+        {
+            SubmitPassword();
+            return;
+        }
+
         if (_importMode)
         {
             SubmitImport();
@@ -90,8 +134,65 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
         return true;
     }
 
+    public void HandleTextInput(string text)
+    {
+        if (!_unlocked && _authentication is null && !text.Any(char.IsControl) &&
+            text.Length <= _password.Length - _passwordLength)
+        {
+            text.AsSpan().CopyTo(_password.AsSpan(_passwordLength));
+            _passwordLength += text.Length;
+        }
+    }
+
+    public void HandleBackspace()
+    {
+        if (!_unlocked && _passwordLength > 0)
+        {
+            var length = _passwordLength > 1 && char.IsSurrogatePair(_password[_passwordLength - 2], _password[_passwordLength - 1]) ? 2 : 1;
+            _passwordLength -= length;
+            Array.Clear(_password, _passwordLength, length);
+        }
+    }
+
     public Node Draw()
     {
+        if (_authentication is { IsCompleted: true } attempt)
+        {
+            _authentication = null;
+            if (_acceptAuthentication)
+            {
+                var result = attempt.GetAwaiter().GetResult();
+                if (result == 1)
+                {
+                    Unlock();
+                }
+                else
+                {
+                    _passwordStatus = result == 0 ? "Password verification failed." : "Authentication unavailable. Check the HyprNetShell PAM configuration.";
+                }
+            }
+
+            _acceptAuthentication = false;
+        }
+
+        if (!_unlocked)
+        {
+            return new BoxNode
+            {
+                Direction = Direction.Vertical,
+                HorizontalAlignment = ItemsAlignment.Center,
+                Style = new Style { Spacing = 12 },
+                Children =
+                [
+                    MainDialogTabUi.BuildSectionHeader("Unlock Authenticator", "Enter your session password"),
+                    PasswordFieldView.Build(_passwordLength, _passwordStatus.Length > 0),
+                    new TextNode(_authentication is not null ? "Verifying…" : _passwordStatus),
+                    ActionButton.Build(_buttons, "unlock", "Unlock", SubmitPassword, Icons.Lock,
+                        _authentication is null && _passwordLength > 0),
+                ],
+            };
+        }
+
         var accounts = FilterAccounts();
         BoundedListUi.Normalize(ref _selectedIndex, ref _firstIndex, accounts.Count);
         var children = new List<Node>
@@ -139,7 +240,11 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
             children.Add(inputs.Build(_searchInput));
             children.Add(BoundedListUi.BuildList(accounts, BuildAccount, _firstIndex,
                 BoundedListUi.DEFAULT_VISIBLE_ITEM_COUNT,
-                delta => MoveSelection(delta > 0 ? SelectionDirection.Up : SelectionDirection.Down)));
+                SetFirstAccount, _scrollbarDrag, delta =>
+                {
+                    BoundedListUi.MoveViewport(ref _firstIndex, delta > 0 ? 1 : -1, accounts.Count);
+                    SetFirstAccount(_firstIndex);
+                }));
             if (accounts.Count == 0)
             {
                 children.Add(new TextNode("No matching accounts. Import an account or unlock the desktop keyring and retry."));
@@ -158,6 +263,13 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
         };
     }
 
+    private void SetFirstAccount(int first)
+    {
+        _firstIndex = first;
+        _selectedIndex = Math.Clamp(_selectedIndex, first,
+            first + BoundedListUi.DEFAULT_VISIBLE_ITEM_COUNT - 1);
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -166,6 +278,7 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
         }
 
         _disposed = true;
+        Lock();
         inputs.SetValue(_importInput, "");
         if (inputs.IsActive(_importInput) || inputs.IsActive(_searchInput))
         {
@@ -215,7 +328,7 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
                         new TextNode(account.Account, maxWidth: 360),
                     ],
                 },
-                ActionButton.Build(_buttons, $"copy-{account.Id}", account.Type == "hotp" ? "Generate & copy" : $"{account.Code} · {account.Seconds}s", () =>
+                ActionButton.Build(_buttons, $"copy-{account.Id}", account.Type == "hotp" ? "Generate & copy" : account.Code, () =>
                 {
                     _selectedIndex = index;
                     ActivateSelection();
@@ -224,12 +337,68 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
                     ? new[] { ActionButton.Build(_buttons, $"retry-copy-{account.Id}", "Retry copy",
                         () => _ = CopyAccountAsync(account, retry: true), Icons.Clipboard, !CodeCopy.IsBusy(account.Id)) }
                     : Array.Empty<Node>()),
+                ..(account.Type == "totp" ? new[] { BuildCountdown(account) } : Array.Empty<Node>()),
                 removeButton.Build(Icons.Delete, selected || state.Hovered.Value,
                     () => StartOperation(() => _service.RemoveAsync(account.Id)), !_service.IsBusy),
             ],
         };
     }
 
+    private static Node BuildCountdown(AuthenticatorAccountSnapshot account)
+    {
+        var theme = ThemeManager.Current;
+        var label = account.Seconds switch
+        {
+            >= 3600 => $"{Math.Ceiling(account.Seconds / 3600d)}h",
+            >= 60 => $"{Math.Ceiling(account.Seconds / 60d)}m",
+            _ => $"{account.Seconds}s",
+        };
+        return new CircularProgressNode(40, account.RemainingFraction, label,
+            account.Seconds <= 5 ? theme.Critical : theme.Border);
+    }
+
+    private void ClearPassword()
+    {
+        Array.Clear(_password);
+        _passwordLength = 0;
+    }
+
+    private void SubmitPassword()
+    {
+        if (_unlocked || _authentication is not null || _passwordLength == 0)
+        {
+            return;
+        }
+
+        var password = _password.AsSpan(0, _passwordLength);
+        var bytes = new byte[Encoding.UTF8.GetByteCount(password) + 1];
+        Encoding.UTF8.GetBytes(password, bytes);
+        ClearPassword();
+        _passwordStatus = "";
+        _acceptAuthentication = true;
+        _authentication = Task.Run(() =>
+        {
+            try
+            {
+                var result = AuthorizationNative.VerifySessionPassword(ref bytes[0]);
+                if (result < 0)
+                {
+                    AppLogger.Warning("Authenticator", "Session password verification is unavailable. Check /etc/pam.d/hyprnetshell and the current user account.");
+                }
+
+                return result;
+            }
+            catch (Exception exception)
+            {
+                AppLogger.Error("Authenticator", "Could not verify the session password", exception);
+                return -1;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(bytes);
+            }
+        });
+    }
 
     private void SetImportMode(bool enabled)
     {

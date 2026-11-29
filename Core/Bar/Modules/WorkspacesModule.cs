@@ -83,7 +83,7 @@ internal sealed class WorkspacesModule : IDrawableModule
                 Children =
                 {
                     ModulesCommon.BuildAppBadge(className, ThemeManager.Current.IconSize, ThemeManager.Current.Text.MutedColor),
-                    new TextNode(title.Length > 40 ? title[..37] + "..." : title),
+                    new TextNode(title, maxWidth: 260, wrapping: TextWrapping.Ellipsis),
                 },
             }
         ], () => BuildWorkspacePopup(snapshot));

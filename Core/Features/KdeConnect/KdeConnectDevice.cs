@@ -90,6 +90,8 @@ internal sealed class KdeConnectDevice
         get; set;
     }
 
+    internal DateTimeOffset NextChannelWarningAt { get; set; }
+
     internal bool IsReachable => Channel is not null ||
         (!ConnectionFailed && DateTimeOffset.UtcNow - LastSeen < TimeSpan.FromSeconds(45));
 

@@ -513,39 +513,56 @@ conversation_error:
     return PAM_CONV_ERR;
 }
 
-static void* authentication_worker(void* data) {
-    struct hypr_lock* lock = data;
+static int authenticate_password(const char *service, const char *username,
+                                 const char *password)
+{
     struct pam_conversation_data conversation_data = {
-        .username = lock->username,
-        .password = lock->auth_password,
+        .username = username,
+        .password = password,
         .password_supplied = 0,
     };
     const struct pam_conv conversation = {
         .conv = pam_conversation,
         .appdata_ptr = &conversation_data,
     };
-    pam_handle_t* handle = NULL;
-    int result = pam_start(lock->pam_service, lock->username, &conversation, &handle);
-    if (result == PAM_SUCCESS) {
+    pam_handle_t *handle = NULL;
+    int result = pam_start(service, username, &conversation, &handle);
+    if (result == PAM_SUCCESS)
+    {
         result = pam_authenticate(handle, 0);
     }
-    if (result == PAM_SUCCESS) {
+    if (result == PAM_SUCCESS)
+    {
         result = pam_acct_mgmt(handle, 0);
     }
-    if (handle != NULL) {
+    if (handle != NULL)
+    {
         pam_end(handle, result);
     }
 
+    return result;
+}
+
+static void *authentication_worker(void *data)
+{
+    struct hypr_lock *lock = data;
+    int result = authenticate_password(lock->pam_service, lock->username,
+                                       lock->auth_password);
     pthread_mutex_lock(&lock->auth_mutex);
     secure_zero(lock->auth_password, sizeof(lock->auth_password));
-    if (result == PAM_SUCCESS) {
+    if (result == PAM_SUCCESS)
+    {
         lock->auth_state = HYPR_LOCK_AUTH_SUCCESS;
-    } else if (result == PAM_AUTH_ERR || result == PAM_USER_UNKNOWN ||
-               result == PAM_MAXTRIES || result == PAM_CRED_INSUFFICIENT ||
-               result == PAM_ACCT_EXPIRED || result == PAM_NEW_AUTHTOK_REQD) {
+    }
+    else if (result == PAM_AUTH_ERR || result == PAM_USER_UNKNOWN ||
+             result == PAM_MAXTRIES || result == PAM_CRED_INSUFFICIENT ||
+             result == PAM_ACCT_EXPIRED || result == PAM_NEW_AUTHTOK_REQD)
+    {
         lock->auth_state = HYPR_LOCK_AUTH_DENIED;
         lock->next_auth_time_ms = monotonic_milliseconds() + 1500;
-    } else {
+    }
+    else
+    {
         lock->auth_state = HYPR_LOCK_AUTH_ERROR;
         lock->next_auth_time_ms = monotonic_milliseconds() + 3000;
     }
@@ -778,29 +795,68 @@ static const struct wl_seat_listener seat_listener = {
     .name = seat_name,
 };
 
-static int initialize_identity(struct hypr_lock* lock, const char* pam_service) {
-    if (pam_service == NULL || pam_service[0] == '\0' || strlen(pam_service) >= sizeof(lock->pam_service)) {
+static int current_username(char *username, size_t capacity);
+
+static int initialize_identity(struct hypr_lock *lock, const char *pam_service)
+{
+    if (pam_service == NULL || pam_service[0] == '\0' ||
+        strlen(pam_service) >= sizeof(lock->pam_service))
+    {
         return 0;
     }
     memcpy(lock->pam_service, pam_service, strlen(pam_service) + 1);
 
+    return current_username(lock->username, sizeof(lock->username));
+}
+
+static int current_username(char *username, size_t capacity)
+{
     struct passwd entry;
-    struct passwd* result = NULL;
+    struct passwd *result = NULL;
     long suggested_size = sysconf(_SC_GETPW_R_SIZE_MAX);
     size_t buffer_size = suggested_size > 0 ? (size_t)suggested_size : 16384;
-    char* buffer = malloc(buffer_size);
-    if (buffer == NULL) {
+    char *buffer = malloc(buffer_size);
+    if (buffer == NULL)
+    {
         return 0;
     }
     int error = getpwuid_r(getuid(), &entry, buffer, buffer_size, &result);
     if (error != 0 || result == NULL || result->pw_name == NULL ||
-        strlen(result->pw_name) >= sizeof(lock->username)) {
+        strlen(result->pw_name) >= capacity)
+    {
         free(buffer);
         return 0;
     }
-    memcpy(lock->username, result->pw_name, strlen(result->pw_name) + 1);
+    memcpy(username, result->pw_name, strlen(result->pw_name) + 1);
     free(buffer);
     return 1;
+}
+
+int hypr_verify_session_password(const char *password)
+{
+    char username[USERNAME_CAPACITY];
+    if (password == NULL || password[0] == '\0' ||
+        access("/etc/pam.d/hyprnetshell", R_OK) != 0 ||
+        !current_username(username, sizeof(username)))
+    {
+        return -1;
+    }
+
+    int result = authenticate_password("hyprnetshell", username, password);
+    switch (result)
+    {
+    case PAM_SUCCESS:
+        return 1;
+    case PAM_AUTH_ERR:
+    case PAM_USER_UNKNOWN:
+    case PAM_MAXTRIES:
+    case PAM_CRED_INSUFFICIENT:
+    case PAM_ACCT_EXPIRED:
+    case PAM_NEW_AUTHTOK_REQD:
+        return 0;
+    default:
+        return -1;
+    }
 }
 
 static int initialize_egl(struct hypr_lock* lock) {

@@ -11,7 +11,10 @@ namespace HyprNetShell.Core.Features.System;
 
 internal sealed class AuthenticatorValidationException(string message) : Exception(message);
 
-public sealed record AuthenticatorAccountSnapshot(string Id, string Issuer, string Account, string Code, int Seconds, string Type = "totp");
+public sealed record AuthenticatorAccountSnapshot(string Id, string Issuer, string Account, string Code, int Seconds, string Type = "totp")
+{
+    public float RemainingFraction { get; init; }
+}
 
 internal sealed record AuthenticatorStoredAccount(string Id, string Issuer, string Account, byte[] Secret, string Algorithm, int Digits, int Period, string Type = "totp", long Counter = 0);
 
@@ -43,10 +46,18 @@ public sealed class AuthenticatorService : IDisposable
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 var now = DateTime.UtcNow;
                 var unix = new DateTimeOffset(now).ToUnixTimeSeconds();
-                return Array.AsReadOnly(_accounts.Select(account => new AuthenticatorAccountSnapshot(
-                    account.Id, account.Issuer, account.Account,
-                    account.Type == "totp" ? new Totp(account.Secret, account.Period, ParseAlgorithm(account.Algorithm), account.Digits).ComputeTotp(now) : "",
-                    account.Type == "totp" ? account.Period - (int)(unix % account.Period) : 0, account.Type)).ToArray());
+                return Array.AsReadOnly(_accounts.Select(account =>
+                {
+                    var isTotp = account.Type == "totp";
+                    var seconds = isTotp ? account.Period - (int)(unix % account.Period) : 0;
+                    var code = isTotp
+                        ? new Totp(account.Secret, account.Period, ParseAlgorithm(account.Algorithm), account.Digits).ComputeTotp(now)
+                        : "";
+                    return new AuthenticatorAccountSnapshot(account.Id, account.Issuer, account.Account, code, seconds, account.Type)
+                    {
+                        RemainingFraction = isTotp ? (seconds - now.Millisecond / 1000f) / account.Period : 0f,
+                    };
+                }).ToArray());
             }
         }
     }

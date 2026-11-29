@@ -1,5 +1,6 @@
 <Project>
   <PropertyGroup>
+    <LangVersion>preview</LangVersion>
     <HyprNetShellPerformanceProfiling Condition="'$(HyprNetShellPerformanceProfiling)' == ''">false</HyprNetShellPerformanceProfiling>
     <DefineConstants Condition="'$(HyprNetShellPerformanceProfiling)' == 'true'">$(DefineConstants);HYPRNETSHELL_PERFORMANCE_PROFILING</DefineConstants>
   </PropertyGroup>

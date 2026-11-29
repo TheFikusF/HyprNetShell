@@ -24,6 +24,8 @@ enum hypr_lock_auth_state {
     HYPR_LOCK_AUTH_ERROR = 4,
 };
 
+int hypr_verify_session_password(const char *password);
+
 hypr_lock* hypr_lock_create(const char* pam_service);
 void hypr_lock_destroy(hypr_lock* lock);
 

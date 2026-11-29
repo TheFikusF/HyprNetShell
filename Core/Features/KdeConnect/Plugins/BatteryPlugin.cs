@@ -7,7 +7,7 @@ namespace HyprNetShell.Core.Features.KdeConnect.Plugins;
 internal sealed class BatteryPlugin(Action<KdeConnectDevice> changed) : IKdeConnectPlugin
 {
     public bool CanHandle(string packetType) =>
-        string.Equals(packetType, KdeConnectProtocol.BatteryType, StringComparison.Ordinal);
+        string.Equals(packetType, KdeConnectProtocol.BATTERY_TYPE, StringComparison.Ordinal);
 
     public Task HandleAsync(
         KdeConnectDevice device,

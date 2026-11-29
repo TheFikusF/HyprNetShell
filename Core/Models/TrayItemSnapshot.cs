@@ -4,7 +4,7 @@ public sealed record TrayItemSnapshot(
     string Id,
     string Title,
     string IconPath,
-    PopupSnapshot? Menu,
+    IReadOnlyList<TrayMenuRow> MenuRows,
     string BusName,
     string ObjectPath,
     string MenuPath);

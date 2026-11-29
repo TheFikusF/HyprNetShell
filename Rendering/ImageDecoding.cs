@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -5,11 +6,30 @@ using SkiaSharp;
 
 namespace HyprNetShell.Rendering;
 
-internal static class ImageDecoding
+public static class ImageDecoding
 {
     internal const int MAX_DECODED_IMAGE_BYTES = 64 * 1024 * 1024;
     private const int MAX_PAM_HEADER_BYTES = 4096;
     private const float MAX_SVG_DIMENSION = 512;
+
+    public static RawImageData DecodeTransientPngIcon(byte[] bytes)
+    {
+        ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
+        if (bytes.Length is < 33 or > 256 * 1024 || !bytes.AsSpan(0, 8).SequenceEqual(signature) ||
+            BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(8)) != 13 || !bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8) ||
+            BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16)) is 0 or > 512 ||
+            BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20)) is 0 or > 512)
+        {
+            throw new InvalidDataException("Expected a bounded PNG icon.");
+        }
+
+        using var stream = new MemoryStream(bytes, writable: false);
+        var raster = Decode(stream, 64, 64);
+        // Live textures expire when no longer drawn, unlike the permanent image cache.
+        return new RawImageData(raster.Width, raster.Height, raster.Pixels) {
+            CacheKey = $"transient-icon:{Guid.NewGuid():N}",
+        };
+    }
 
     internal static SvgRaster Decode(Stream stream, int decodeWidth = int.MaxValue, int decodeHeight = int.MaxValue)
     {

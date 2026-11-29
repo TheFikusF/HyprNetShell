@@ -7,7 +7,7 @@ This file is a repository guide for coding agents and contributors working on Hy
 HyprNetShell is a Linux-only Hyprland shell/status bar. It combines:
 
 - a C native library for Wayland `wlr-layer-shell`, EGL, pointer, keyboard, and scroll input;
-- a .NET 10 application loop and shell feature orchestration;
+- a .NET 11 application loop and shell feature orchestration;
 - a custom retained node layout/input system;
 - an unsafe OpenGL renderer;
 - a Roslyn source generator that embeds SVG assets as strongly typed C# values.
@@ -185,7 +185,7 @@ Do not silently swallow runtime failures. Any caught exception or unsuccessful e
 
 ## Coding conventions
 
-- Target frameworks are .NET 10 for runtime projects and `netstandard2.0` for the generator.
+- Target frameworks are .NET 11 for runtime projects and `netstandard2.0` for the generator. All projects use C# 15 via the `preview` language setting in `Directory.Build.props`.
 - Nullable reference types and implicit usings are enabled.
 - Match the existing file-scoped namespace and modern C# style.
 - Keep unsafe code and native resource handling concentrated in `Rendering` or the interop layer.

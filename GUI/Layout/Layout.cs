@@ -10,6 +10,7 @@ public class Layout : IDisposable
     internal static IRenderApi Renderer { get; private set; } = null!;
     public static LayoutInput Input { get; set; } = LayoutInput.None;
     private static readonly List<Rect> InputRegions = [];
+    private static readonly List<(RenderLayer Layer, Action<float> Handler, float Delta, bool Consumes)> ScrollHandlers = [];
     private static readonly RenderLayer[] RenderLayerOrder = Enum.GetValues<RenderLayer>().Order().ToArray();
     private static readonly Dictionary<RenderLayer, List<Action<IRenderApi>>> LayerDraws = [];
     private static readonly Dictionary<ulong, OutputLayerInputRegions> LayerInputRegionsByOutput = [];
@@ -147,6 +148,7 @@ public class Layout : IDisposable
     public static void BeginInputRegionFrame(ulong outputId)
     {
         InputRegions.Clear();
+        ScrollHandlers.Clear();
         ClearLayerDraws();
         _currentOutputId = outputId;
         if (!LayerInputRegionsByOutput.TryGetValue(outputId, out var outputRegions))
@@ -204,6 +206,43 @@ public class Layout : IDisposable
         }
 
         ClearLayerDraws();
+        DispatchScroll();
+    }
+
+    internal static void QueueScroll(Action<float> handler, bool consumes)
+    {
+        if (!IsLowerLayerClickBlocked && float.IsFinite(Input.ScrollDelta) && Input.ScrollDelta != 0)
+        {
+            ScrollHandlers.Add((_drawingLayer, handler, Input.ScrollDelta, consumes));
+        }
+    }
+
+    private static void DispatchScroll()
+    {
+        // Boxes register after their children, so the innermost consumer wins within a layer.
+        var consumer = ScrollHandlers.FindIndex(entry => entry.Consumes);
+        if (consumer >= 0)
+        {
+            for (var index = consumer + 1; index < ScrollHandlers.Count; index++)
+            {
+                if (ScrollHandlers[index].Consumes && ScrollHandlers[index].Layer > ScrollHandlers[consumer].Layer)
+                {
+                    consumer = index;
+                }
+            }
+
+            var entry = ScrollHandlers[consumer];
+            entry.Handler(entry.Delta);
+        }
+        else
+        {
+            foreach (var entry in ScrollHandlers)
+            {
+                entry.Handler(entry.Delta);
+            }
+        }
+
+        ScrollHandlers.Clear();
     }
 
     public static void DrawOnLayer(RenderLayer layer, Action<IRenderApi> draw)

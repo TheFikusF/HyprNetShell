@@ -84,6 +84,8 @@ public class BoxNode : Node, IEnumerable<Node>, IWidthBoundNode, IHeightBoundNod
         get; init;
     }
 
+    public bool ConsumesScroll { get; init; }
+
     public bool AcceptsWidthBound => !_explicitWidth.HasValue;
     public bool AcceptsHeightBound => !_explicitHeight.HasValue;
 
@@ -513,9 +515,9 @@ public class BoxNode : Node, IEnumerable<Node>, IWidthBoundNode, IHeightBoundNod
             OnClickThrough?.Invoke();
         }
 
-        if (hovered && Layout.Input.ScrollDelta != 0.0f)
+        if (hovered && OnScroll is not null)
         {
-            OnScroll?.Invoke(Layout.Input.ScrollDelta);
+            Layout.QueueScroll(OnScroll, ConsumesScroll);
         }
 
         SetInteractionState(hovered, hoveredThrough, clicked, clickedThrough);

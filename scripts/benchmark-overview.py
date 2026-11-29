@@ -20,7 +20,7 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_COMMAND = ['dotnet', 'bin/Release/net10.0/HyprNetShell.dll']
+DEFAULT_COMMAND = ['dotnet', 'bin/Release/net11.0/HyprNetShell.dll']
 PHASES = ('Frame', 'ActiveFrame', 'PollThumbnails', 'DrawOverview', 'Update', 'RefreshState')
 
 

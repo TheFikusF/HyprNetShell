@@ -3,6 +3,8 @@ const int MODE_SOLID = 0;
 const int MODE_BORDER = 1;
 const int MODE_GRADIENT = 2;
 const int MODE_SHADOW = 3;
+const int MODE_PATH = 4;
+const int MAX_PATH_SEGMENTS = 32;
 const int MAX_GRADIENT_STOPS = 64;
 
 in vec2 vLocalPosition;
@@ -18,6 +20,10 @@ uniform float uGradientOffset;
 uniform int uGradientStopCount;
 uniform float uGradientPositions[MAX_GRADIENT_STOPS];
 uniform vec4 uGradientColors[MAX_GRADIENT_STOPS];
+uniform vec4 uPathSegments[MAX_PATH_SEGMENTS];
+uniform int uPathSegmentCount;
+uniform vec4 uPathParameters;
+uniform vec4 uPathShadowColor;
 out vec4 FragColor;
 
 float boxDistance(vec2 point, vec2 size)
@@ -89,8 +95,41 @@ vec4 gradientColor(float position)
     return uGradientColors[uGradientStopCount - 1];
 }
 
+float pathDistance(vec2 point)
+{
+    float distanceSquared = 1e10;
+    for (int i = 0; i < uPathSegmentCount; ++i)
+    {
+        vec4 segment = uPathSegments[i];
+        vec2 delta = segment.zw - segment.xy;
+        vec2 relative = point - segment.xy;
+        float t = clamp(dot(relative, delta) / max(dot(delta, delta), 1e-12), 0.0, 1.0);
+        vec2 nearest = relative - t * delta;
+        distanceSquared = min(distanceSquared, dot(nearest, nearest));
+    }
+
+    return sqrt(distanceSquared) - uPathParameters.x;
+}
+
+vec4 pathColor()
+{
+    float stroke = coverage(pathDistance(vLocalPosition)) * vColor.a;
+    float shadowDistance = pathDistance(vLocalPosition - uPathParameters.yz);
+    float shadow = (1.0 - smoothstep(-0.5, uPathParameters.w + 0.5, shadowDistance)) * uPathShadowColor.a;
+    shadow *= 1.0 - stroke;
+    float alpha = stroke + shadow;
+    vec3 rgb = (vColor.rgb * stroke + uPathShadowColor.rgb * shadow) / max(alpha, 1e-6);
+    return vec4(rgb, alpha);
+}
+
 void main()
 {
+    if (vMode == MODE_PATH)
+    {
+        FragColor = pathColor();
+        return;
+    }
+
     float outerDistance = roundedRectDistance(vLocalPosition, vSize, vRadii);
     float alpha;
     vec4 color = vColor;

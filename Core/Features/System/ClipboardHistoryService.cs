@@ -9,6 +9,8 @@ namespace HyprNetShell.Core.Features.System;
 
 internal sealed class ClipboardHistoryService : IDisposable
 {
+    internal readonly record struct CopyNotice(bool IsSensitive, EncodedImageData? Image = null, string? Text = null);
+
     private const int MAX_ENTRY_BYTES = 64 * 1024 * 1024;
     private const int MAX_HISTORY_BYTES = 256 * 1024 * 1024;
 
@@ -34,9 +36,11 @@ internal sealed class ClipboardHistoryService : IDisposable
     private Process? _watchProcess;
     private int _version;
     private long _lastChangeTimestamp;
+    private (string Hash, long ExpiresAt)? _quietCopy;
 
     public int Version => Volatile.Read(ref _version);
     internal long LastChangeTimestamp => Interlocked.Read(ref _lastChangeTimestamp);
+    internal event Action<CopyNotice>? Copied;
 
     public ClipboardHistoryService(HistoryStore history, Func<byte[], CancellationToken, Task<bool>>? copySensitive = null)
     {
@@ -187,6 +191,7 @@ internal sealed class ClipboardHistoryService : IDisposable
             if (copied)
             {
                 Interlocked.Exchange(ref _lastChangeTimestamp, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                Copied?.Invoke(new CopyNotice(IsSensitive: true));
             }
             else if (!cancellationToken.IsCancellationRequested)
             {
@@ -217,6 +222,35 @@ internal sealed class ClipboardHistoryService : IDisposable
         return text;
     }
 
+    internal bool CopyWithoutNotification(byte[] data, Func<bool> copy)
+    {
+        var pending = (Hash: Convert.ToHexString(SHA256.HashData(data)), ExpiresAt: Environment.TickCount64 + 5000);
+        lock (_gate)
+        {
+            _quietCopy = pending;
+        }
+
+        var copied = false;
+        try
+        {
+            copied = copy();
+            return copied;
+        }
+        finally
+        {
+            if (!copied)
+            {
+                lock (_gate)
+                {
+                    if (_quietCopy == pending)
+                    {
+                        _quietCopy = null;
+                    }
+                }
+            }
+        }
+    }
+
     private async Task WatchAsync(CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
@@ -224,7 +258,7 @@ internal sealed class ClipboardHistoryService : IDisposable
             Process? process = null;
             try
             {
-                await CaptureCurrentClipboardAsync(cancellationToken);
+                await CaptureCurrentClipboardAsync(notify: false, cancellationToken);
                 process = Process.Start(CreateProcess("wl-paste", "--watch", "printf", "changed\n"));
                 if (process is null)
                 {
@@ -240,7 +274,7 @@ internal sealed class ClipboardHistoryService : IDisposable
                 var drainErrors = process.StandardError.ReadToEndAsync(cancellationToken);
                 while (await process.StandardOutput.ReadLineAsync(cancellationToken) is not null)
                 {
-                    await CaptureCurrentClipboardAsync(cancellationToken);
+                    await CaptureCurrentClipboardAsync(notify: true, cancellationToken);
                 }
 
                 await process.WaitForExitAsync(cancellationToken);
@@ -276,7 +310,7 @@ internal sealed class ClipboardHistoryService : IDisposable
         }
     }
 
-    private async Task CaptureCurrentClipboardAsync(CancellationToken cancellationToken)
+    private async Task CaptureCurrentClipboardAsync(bool notify, CancellationToken cancellationToken)
     {
         var typeOutput = await ReadProcessTextAsync(cancellationToken, "wl-paste", "--list-types");
         if (string.IsNullOrWhiteSpace(typeOutput))
@@ -288,9 +322,26 @@ internal sealed class ClipboardHistoryService : IDisposable
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
+        if (types.Contains("x-kde-passwordManagerHint", StringComparer.OrdinalIgnoreCase) ||
+            types.Contains("application/x-nspasteboard-concealed-type", StringComparer.OrdinalIgnoreCase))
+        {
+            if (notify)
+            {
+                Interlocked.Exchange(ref _lastChangeTimestamp, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                Copied?.Invoke(new CopyNotice(IsSensitive: true));
+            }
+
+            return;
+        }
+
         var mimeType = SelectMimeType(types);
         if (mimeType is null)
         {
+            if (notify)
+            {
+                Copied?.Invoke(new CopyNotice(IsSensitive: false));
+            }
+
             return;
         }
 
@@ -305,14 +356,39 @@ internal sealed class ClipboardHistoryService : IDisposable
             return;
         }
 
-        AddEntry(mimeType, data);
+        var hash = Convert.ToHexString(SHA256.HashData(data));
+        var quiet = notify && TakeQuietCopy(hash);
+        var notice = AddEntry(mimeType, data, hash);
+        if (notify && !quiet)
+        {
+            Copied?.Invoke(notice);
+        }
     }
 
-    private void AddEntry(string mimeType, byte[] data)
+    private bool TakeQuietCopy(string hash)
+    {
+        lock (_gate)
+        {
+            if (_quietCopy is not { } pending)
+            {
+                return false;
+            }
+
+            var expired = Environment.TickCount64 >= pending.ExpiresAt;
+            var matches = !expired && pending.Hash == hash;
+            if (expired || matches)
+            {
+                _quietCopy = null;
+            }
+
+            return matches;
+        }
+    }
+
+    private CopyNotice AddEntry(string mimeType, byte[] data, string hash)
     {
         mimeType = mimeType.ToLowerInvariant();
         var isImage = mimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
-        var hash = Convert.ToHexString(SHA256.HashData(data));
         var preview = isImage ? ImagePreview(mimeType, data.Length) : string.Empty;
         var image = isImage ? new EncodedImageData(mimeType, data) : null;
         var entry = new ClipboardHistoryEntry(0, mimeType, data, preview, image, hash, false, DateTime.UtcNow);
@@ -322,7 +398,7 @@ internal sealed class ClipboardHistoryService : IDisposable
             if (SuppressedHashes.ContainsKey(hash) || IsSensitiveText(data))
             {
                 CryptographicOperations.ZeroMemory(data);
-                return;
+                return new CopyNotice(IsSensitive: true);
             }
 
             if (!isImage)
@@ -339,7 +415,7 @@ internal sealed class ClipboardHistoryService : IDisposable
                     Interlocked.Exchange(
                         ref _lastChangeTimestamp,
                         new DateTimeOffset(entry.CapturedAt, TimeSpan.Zero).ToUnixTimeMilliseconds());
-                    return;
+                    return new CopyNotice(IsSensitive: false, _entries[existingIndex].Image, isImage ? null : entry.Preview);
                 }
 
                 entry = entry with {
@@ -364,6 +440,8 @@ internal sealed class ClipboardHistoryService : IDisposable
 
             Interlocked.Increment(ref _version);
         }
+
+        return new CopyNotice(IsSensitive: false, image, isImage ? null : entry.Preview);
     }
 
     private static bool IsSensitiveText(ReadOnlySpan<byte> data)

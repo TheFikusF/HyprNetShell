@@ -30,23 +30,23 @@ internal sealed class UnifiedSearchTab(
         string ClassName = "",
         string InitialClassName = "");
 
-    private enum ResultKind
+    private sealed record ApplicationMatch(DesktopApplication Application);
+    private sealed record WindowMatch(WindowResult Window);
+    private sealed record Calculation(string Expression, string Value, DesktopApplication ActionRow);
+    private sealed record WebSearch(string Query);
+    private sealed record LinkMatch(string Url, DesktopApplication? ActionRow);
+
+    private union SearchResultPayload(ApplicationMatch, WindowMatch, Calculation, WebSearch, LinkMatch);
+
+    private sealed record SearchResult(SearchResultPayload Payload, string Title, string Description)
     {
-        Application,
-        Window,
-        Calculation,
-        BrowserSearch,
-        Link,
-
+        public DesktopApplication? ActionRow => Payload switch {
+            ApplicationMatch application => application.Application,
+            LinkMatch link => link.ActionRow,
+            Calculation calculation => calculation.ActionRow,
+            _ => null,
+        };
     }
-
-    private sealed record SearchResult(
-        ResultKind Kind,
-        string Title,
-        string Description,
-        string Value,
-        DesktopApplication? Application = null,
-        WindowResult? Window = null);
 
     private const int FUZZY_SCORE_CUTOFF = 35;
 
@@ -56,6 +56,7 @@ internal sealed class UnifiedSearchTab(
     private readonly AppIconResolver _windowIcons = new();
     private readonly Dictionary<int, ModulesCommon.BoxState> _buttonStates = [];
     private readonly ApplicationResultInteraction _applicationResults = new();
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
     private readonly TextInputCoordinator.Input _queryInput = inputs.Create(
         "",
         "",
@@ -78,6 +79,7 @@ internal sealed class UnifiedSearchTab(
     public SvgAsset Icon => Icons.Search;
 
     internal void ClearQuery() => inputs.SetValue(_queryInput, "", notify: true);
+
     internal void Deactivate()
     {
         if (inputs.IsActive(_queryInput))
@@ -95,6 +97,7 @@ internal sealed class UnifiedSearchTab(
             _visibleItemCount = visibleItemCount;
             BoundedListUi.Normalize(ref _selectedIndex, ref _firstIndex, _results.Count, _visibleItemCount);
         }
+
         return new BoxNode {
             Direction = Direction.Vertical,
             HorizontalAlignment = ItemsAlignment.Stretch,
@@ -106,6 +109,7 @@ internal sealed class UnifiedSearchTab(
             },
             Children = HasQuery
                 ? [inputs.Build(_queryInput), BoundedListUi.BuildList(_results, BuildRow, _firstIndex, _visibleItemCount,
+                    first => _firstIndex = first, _scrollbarDrag,
                     delta => BoundedListUi.MoveViewport(ref _firstIndex, delta > 0 ? -1 : 1, _results.Count, _visibleItemCount))]
                 : [inputs.Build(_queryInput)],
         };
@@ -137,7 +141,7 @@ internal sealed class UnifiedSearchTab(
         if (_activating ||
             _selectedIndex < 0 ||
             _selectedIndex >= _results.Count ||
-            _results[_selectedIndex].Application is not { } application)
+            _results[_selectedIndex].ActionRow is not { } application)
         {
             return;
         }
@@ -149,32 +153,33 @@ internal sealed class UnifiedSearchTab(
     {
         if (_activating || _selectedIndex < 0 || _selectedIndex >= _results.Count)
         {
+            ClearQuery();
             return;
         }
 
         var result = _results[_selectedIndex];
-        switch (result.Kind)
+        var action = result.ActionRow is { } actionRow
+            ? _applicationResults.SelectedAction(_selectedIndex, actionRow)
+            : null;
+        ClearQuery();
+        switch (result.Payload)
         {
-            case ResultKind.Application when result.Application is not null:
-                var application = result.Application;
-                var action = _applicationResults.SelectedAction(_selectedIndex, application);
+            case ApplicationMatch application:
                 _activating = true;
-                _ = LaunchApplicationAsync(application, action);
+                _ = LaunchApplicationAsync(application.Application, action);
                 break;
-            case ResultKind.Window:
-                focusWindow?.Invoke(result.Value);
+            case WindowMatch window:
+                focusWindow?.Invoke(window.Window.Address);
                 break;
-            case ResultKind.Calculation:
-                _ = clipboard.CopyTextAsync(result.Value);
+            case Calculation calculation:
+                _ = clipboard.CopyTextAsync(action is null ? calculation.Value : $"{calculation.Expression} = {calculation.Value}");
                 break;
-            case ResultKind.BrowserSearch:
-                OpenBrowserSearch(result.Value);
+            case WebSearch search:
+                OpenBrowserSearch(search.Query);
                 break;
-            case ResultKind.Link:
-                var privateWindow = result.Application is { } linkRow &&
-                    _applicationResults.SelectedAction(_selectedIndex, linkRow) is not null;
+            case LinkMatch link:
                 _activating = true;
-                _ = LaunchLinkAsync(result.Value, privateWindow);
+                _ = LaunchLinkAsync(link.Url, action is not null);
                 break;
         }
     }
@@ -207,7 +212,8 @@ internal sealed class UnifiedSearchTab(
                     },
                     _firstIndex,
                     _results.Count,
-                    BoundedListUi.DEFAULT_VISIBLE_ITEM_COUNT),
+                    BoundedListUi.DEFAULT_VISIBLE_ITEM_COUNT,
+                    onFirstItemChanged: first => _firstIndex = first, scrollbarDrag: _scrollbarDrag),
             ],
         };
     }
@@ -215,7 +221,7 @@ internal sealed class UnifiedSearchTab(
     private Node BuildRow(SearchResult result, int index)
     {
         var selected = index == _selectedIndex;
-        if (result.Application is { } application)
+        if (result.ActionRow is { } application)
         {
             return _applicationResults.BuildRow(
                 application,
@@ -230,14 +236,20 @@ internal sealed class UnifiedSearchTab(
                 {
                     _selectedIndex = index;
                     ActivateSelection();
-                }, result.Kind == ResultKind.Link ? Icons.Globe : null);
+                },
+                result.Payload switch {
+                    LinkMatch => Icons.Globe,
+                    Calculation => Icons.Calculator,
+                    _ => null,
+                });
         }
 
         var state = _buttonStates.GetState(index, ThemeManager.Current.Panel).UpdateColor(selected ? ThemeManager.Current.Active : ThemeManager.Current.Panel);
-        var fallbackIcon = result.Kind switch {
-            ResultKind.Calculation => Icons.Calculator,
-            ResultKind.BrowserSearch or ResultKind.Link => Icons.Globe,
-            _ => Icons.Application,
+        var icon = result.Payload switch {
+            WindowMatch window => BuildWindowIcon(window.Window, state.Background),
+
+            WebSearch or LinkMatch => new ImageNode(Icons.Globe, 38, 38, ThemeManager.Current.Text),
+            _ => new ImageNode(Icons.Application, 38, 38, ThemeManager.Current.Text),
         };
 
         return new BoxNode(height: 66) {
@@ -257,9 +269,7 @@ internal sealed class UnifiedSearchTab(
             },
             Children =
             [
-                result.Window is { } window
-                                    ? BuildWindowIcon(window, state.Background)
-                                    : new ImageNode(fallbackIcon, 38, 38, ThemeManager.Current.Text),
+                icon,
                 new BoxNode
                 {
                     Direction = Direction.Vertical,
@@ -322,6 +332,7 @@ internal sealed class UnifiedSearchTab(
                 RebuildResults();
             }
         }
+
         var applications = _catalog.Snapshot;
         if (ReferenceEquals(applications, _applications))
         {
@@ -353,7 +364,7 @@ internal sealed class UnifiedSearchTab(
                 ? new DesktopApplication("", title, description, null, "",
                     [new DesktopAction("private", "Open in a private window", null, "")])
                 : null;
-            _results = [new(ResultKind.Link, title, description, link.AbsoluteUri, actionRow)];
+            _results = [new(new LinkMatch(link.AbsoluteUri, actionRow), title, description)];
             _firstIndex = 0;
             _selectedIndex = 0;
             _applicationResults.Reset();
@@ -369,7 +380,11 @@ internal sealed class UnifiedSearchTab(
             ExpressionEvaluator.TryEvaluate(interpretedQuery, out var calculation))
         {
             var value = calculation.ToString("G15", CultureInfo.InvariantCulture);
-            results.Add(new SearchResult(ResultKind.Calculation, $"= {value}", "Press Enter to copy", value));
+            var title = $"= {value}";
+            const string DESCRIPTION = "Copy result";
+            var actionRow = new DesktopApplication("", title, DESCRIPTION, null, "",
+                [new DesktopAction("copy-equation", "Copy full equation", null, "")]);
+            results.Add(new SearchResult(new Calculation(interpretedQuery, value, actionRow), title, DESCRIPTION));
         }
 
         if (!calculatorOnly && !browserOnly)
@@ -392,8 +407,10 @@ internal sealed class UnifiedSearchTab(
                 .OrderByDescending(result => result.Score)
                 .ThenBy(result => result.Window.Title, StringComparer.CurrentCultureIgnoreCase)
                 .Take(MAXIMUM_APPLICATION_RESULTS)
-                .Select(result => (Result: new SearchResult(ResultKind.Window, result.Window.Title,
-                    result.Window.Description, result.Window.Address, Window: result.Window), result.Score));
+                .Select(result => (Result: new SearchResult(
+                    new WindowMatch(result.Window),
+                    result.Window.Title,
+                    result.Window.Description), result.Score));
 
             var applicationResults = applicationMatches
                 .Select(result => new
@@ -406,11 +423,9 @@ internal sealed class UnifiedSearchTab(
                 .ThenBy(result => result.Application.Name, StringComparer.CurrentCultureIgnoreCase)
                 .Take(MAXIMUM_APPLICATION_RESULTS)
                 .Select(result => (Result: new SearchResult(
-                    ResultKind.Application,
+                    new ApplicationMatch(result.Application),
                     result.Application.Name,
-                    result.Application.Comment ?? "Launch application",
-                    result.Application.DesktopFile,
-                    result.Application), result.Score));
+                    result.Application.Comment ?? "Launch application"), result.Score));
 
             results.AddRange(windowResults.Concat(applicationResults)
                 .OrderByDescending(result => result.Score)
@@ -420,10 +435,9 @@ internal sealed class UnifiedSearchTab(
         if (!calculatorOnly && interpretedQuery.Length > 0)
         {
             results.Add(new SearchResult(
-                ResultKind.BrowserSearch,
+                new WebSearch(interpretedQuery),
                 $"Search the web for “{interpretedQuery}”",
-                browserOnly ? "Explicit web search" : "Open in the default browser",
-                interpretedQuery));
+                browserOnly ? "Explicit web search" : "Open in the default browser"));
         }
 
         _results = results;
@@ -435,7 +449,7 @@ internal sealed class UnifiedSearchTab(
     private void NormalizeActionSelection() => _applicationResults.Normalize(
         _selectedIndex,
         _selectedIndex >= 0 && _selectedIndex < _results.Count
-            ? _results[_selectedIndex].Application
+            ? _results[_selectedIndex].ActionRow
             : null);
 
     private async Task LaunchApplicationAsync(DesktopApplication application, DesktopAction? action)
@@ -446,9 +460,8 @@ internal sealed class UnifiedSearchTab(
                     hyprctl,
                     application,
                     action,
-                    "UnifiedSearch") && !_disposed && inputs.IsActive(_queryInput))
+                    "UnifiedSearch") && !_disposed && !HasQuery && inputs.IsActive(_queryInput))
             {
-                ClearQuery();
                 closeDialog();
             }
         }
@@ -463,7 +476,7 @@ internal sealed class UnifiedSearchTab(
         try
         {
             await urlLauncher.TryOpenLinkAsync(url, privateWindow,
-                () => !_disposed && inputs.IsActive(_queryInput));
+                () => !_disposed && !HasQuery && inputs.IsActive(_queryInput));
         }
         finally
         {
@@ -479,7 +492,6 @@ internal sealed class UnifiedSearchTab(
 
     private void OpenBrowserSearch(string query) =>
         urlLauncher.TryOpen($"https://www.google.com/search?q={Uri.EscapeDataString(query)}");
-
 
     public void Dispose()
     {

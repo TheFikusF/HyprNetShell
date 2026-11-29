@@ -4,8 +4,7 @@ public sealed record WorkspaceSnapshot(
     int Id,
     string MonitorName,
     bool Active,
-    IReadOnlyList<WindowSummary> Windows,
-    PopupSnapshot Popup);
+    IReadOnlyList<WindowSummary> Windows);
 
 public sealed record WindowSummary(
     string Address,

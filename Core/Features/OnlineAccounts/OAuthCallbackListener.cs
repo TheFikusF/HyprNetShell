@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using HyprNetShell.Rendering;
 
 namespace HyprNetShell.Core.Features.OnlineAccounts;
 
@@ -9,15 +10,12 @@ internal sealed class OAuthCallbackListener : IAsyncDisposable
 {
     private const string CALLBACK_PATH = "/auth/callback";
 
+    private static readonly Lazy<string> PageFont = new(LoadPageFont);
+
     private readonly TcpListener _listener;
     private readonly string _callbackHost;
     private bool _disposed;
 
-    private OAuthCallbackListener(TcpListener listener, string callbackHost)
-    {
-        _listener = listener;
-        _callbackHost = callbackHost;
-    }
 
     internal string RedirectUri
     {
@@ -26,6 +24,12 @@ internal sealed class OAuthCallbackListener : IAsyncDisposable
             var endpoint = (IPEndPoint)_listener.LocalEndpoint;
             return $"http://{_callbackHost}:{endpoint.Port}{CALLBACK_PATH}";
         }
+    }
+
+    private OAuthCallbackListener(TcpListener listener, string callbackHost)
+    {
+        _listener = listener;
+        _callbackHost = callbackHost;
     }
 
     internal static Task<OAuthCallbackListener> StartAsync(
@@ -112,7 +116,7 @@ internal sealed class OAuthCallbackListener : IAsyncDisposable
                 throw new InvalidOperationException("The provider did not return an authorization code.");
             }
 
-            await WriteResponseAsync(stream, HttpStatusCode.OK, "Sign-in received. You can close this page and return to HyprNetShell.", cancellationToken);
+            await WriteResponseAsync(stream, HttpStatusCode.OK, "Return to HyprNetShell to finish connecting your account.", cancellationToken);
             return code;
         }
     }
@@ -148,13 +152,85 @@ internal sealed class OAuthCallbackListener : IAsyncDisposable
         string message,
         CancellationToken cancellationToken)
     {
-        var body = $"<!doctype html><html><head><meta charset=\"utf-8\"><title>HyprNetShell sign-in</title></head><body><h1>HyprNetShell</h1><p>{WebUtility.HtmlEncode(message)}</p></body></html>";
+        var title = status == HttpStatusCode.OK ? "Sign-in received" : "Sign-in incomplete";
+        var body = $$"""
+            <!doctype html>
+            <html lang="en">
+            <head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <meta name="referrer" content="no-referrer">
+                <title>{{title}} · HyprNetShell</title>
+                <style>
+                    @font-face {
+                        font-family: '0xProto';
+                        src: url(data:font/ttf;base64,{{PageFont.Value}}) format('truetype');
+                    }
+                    body {
+                        margin: 0;
+                        box-sizing: border-box;
+                        min-height: 100vh;
+                        display: grid;
+                        place-items: center;
+                        padding: 1.5rem;
+                        background: #14171e;
+                        color: #fff;
+                        font: 1rem/1.6 '0xProto', monospace;
+                        text-align: center;
+                    }
+                    main {
+                        max-width: 36rem;
+                        padding: clamp(1.25rem, 5vw, 3rem);
+                        background: #1f232c;
+                        border: 1px solid #414754;
+                        border-radius: 1rem;
+                        box-shadow: 0 1rem 3rem #0005;
+                    }
+                    h1 { margin: 0; font-size: clamp(1.4rem, 5vw, 2rem); }
+                    .brand { margin-top: 0; color: #ffb86c; }
+                    #close-status { margin-bottom: 0; color: #c4c9d4; }
+                </style>
+            </head>
+            <body>
+                <main>
+                    <p class="brand">HyprNetShell</p>
+                    <h1>{{title}}</h1>
+                    <p>{{WebUtility.HtmlEncode(message)}}</p>
+                    <p id="close-status">You can close this tab manually.</p>
+                </main>
+                <script>
+                    const status = document.getElementById('close-status');
+                    let seconds = 5;
+                    function tick() {
+                        if (seconds === 0) {
+                            status.textContent = 'If this tab stays open, close it manually.';
+                            window.close();
+                            return;
+                        }
+                        status.textContent = `Closing in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}…`;
+                        seconds -= 1;
+                        setTimeout(tick, 1000);
+                    }
+                    tick();
+                </script>
+            </body>
+            </html>
+            """;
         var bodyBytes = Encoding.UTF8.GetBytes(body);
         var header = Encoding.ASCII.GetBytes(
             $"HTTP/1.1 {(int)status} {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {bodyBytes.Length}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n");
         await stream.WriteAsync(header, cancellationToken);
         await stream.WriteAsync(bodyBytes, cancellationToken);
         await stream.FlushAsync(cancellationToken);
+    }
+
+    private static string LoadPageFont()
+    {
+        using var stream = typeof(IRenderApi).Assembly.GetManifestResourceStream("HyprNetShell.Fonts.0xProto-Regular-NL.ttf")
+            ?? throw new InvalidOperationException("The embedded sign-in page font was not found.");
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        return Convert.ToBase64String(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 
     public ValueTask DisposeAsync()

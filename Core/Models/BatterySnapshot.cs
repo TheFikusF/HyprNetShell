@@ -8,6 +8,7 @@ public sealed record BatterySnapshot(
     int? ChargeLimit,
     PowerProfileSnapshot PowerProfiles)
 {
+    public bool IsPluggedIn { get; init; }
     public bool IsCharging => Status.Equals("Charging", StringComparison.OrdinalIgnoreCase);
     public bool IsCritical => Percentage <= 15 && !IsCharging;
 

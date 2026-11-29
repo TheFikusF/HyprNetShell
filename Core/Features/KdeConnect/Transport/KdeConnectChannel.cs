@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -9,11 +10,16 @@ namespace HyprNetShell.Core.Features.KdeConnect.Transport;
 
 internal sealed class KdeConnectChannel : IDisposable
 {
+    private const int MIN_PAYLOAD_PORT = 1739;
+    private const int MAX_PAYLOAD_PORT = 1764;
+    private const int MAX_ICON_BYTES = 256 * 1024;
+
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
 
     private readonly TcpClient _client;
     private readonly KdeConnectPacketStream _stream;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly IPAddress _peerAddress;
     private int _disposed;
 
     internal KdeConnectIdentity RemoteIdentity
@@ -38,6 +44,7 @@ internal sealed class KdeConnectChannel : IDisposable
         bool isOutbound)
     {
         _client = client;
+        _peerAddress = ((IPEndPoint)client.Client.RemoteEndPoint!).Address;
         _stream = stream;
         RemoteIdentity = remoteIdentity;
         RemoteCertificateDer = remoteCertificateDer;
@@ -112,9 +119,9 @@ internal sealed class KdeConnectChannel : IDisposable
             var plaintext = await ReadPlaintextPacketAsync(network, timeout.Token);
             using var packet = plaintext;
             if (!KdeConnectProtocol.TryReadIdentity(packet, out var expectedIdentity) ||
-                expectedIdentity.ProtocolVersion != KdeConnectProtocol.Version ||
+                expectedIdentity.ProtocolVersion != KdeConnectProtocol.VERSION ||
                 !string.Equals(expectedIdentity.TargetDeviceId, state.DeviceId, StringComparison.Ordinal) ||
-                expectedIdentity.TargetProtocolVersion != KdeConnectProtocol.Version)
+                expectedIdentity.TargetProtocolVersion != KdeConnectProtocol.VERSION)
             {
                 throw new AuthenticationException("Invalid plaintext KDE Connect identity.");
             }
@@ -177,7 +184,7 @@ internal sealed class KdeConnectChannel : IDisposable
                 cancellationToken);
             using var identityPacket = await packetStream.ReadAsync(
                 cancellationToken,
-                KdeConnectProtocol.MaximumIdentityBytes);
+                KdeConnectProtocol.MAXIMUM_IDENTITY_BYTES);
             if (!KdeConnectProtocol.TryReadIdentity(identityPacket, out var encryptedIdentity) ||
                 encryptedIdentity.ProtocolVersion != preTlsIdentity.ProtocolVersion ||
                 !string.Equals(encryptedIdentity.DeviceId, preTlsIdentity.DeviceId, StringComparison.Ordinal) ||
@@ -211,11 +218,41 @@ internal sealed class KdeConnectChannel : IDisposable
 
     internal void Start(Func<KdeConnectChannel, KdeConnectPacket, CancellationToken, Task> packetHandler)
     {
-        Completion = Task.Run(() => ReadLoopAsync(packetHandler, _lifetime.Token));
+        var cancellationToken = _lifetime.Token;
+        Completion = Task.Run(() => ReadLoopAsync(packetHandler, cancellationToken));
     }
 
     internal Task SendAsync(byte[] packet, CancellationToken cancellationToken) =>
         _stream.WriteAsync(packet, cancellationToken);
+
+    internal async Task<byte[]> ReceiveNotificationIconAsync(
+        int port, int size, X509Certificate2 localCertificate, CancellationToken cancellationToken)
+    {
+        if (port is < MIN_PAYLOAD_PORT or > MAX_PAYLOAD_PORT || size is <= 0 or > MAX_ICON_BYTES)
+        {
+            throw new InvalidDataException("Notification icon payload exceeds the allowed port or size limits.");
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(2));
+        using var client = new TcpClient(_peerAddress.AddressFamily);
+        await client.ConnectAsync(_peerAddress, port, timeout.Token);
+        using var ssl = new SslStream(client.GetStream(), leaveInnerStreamOpen: false,
+            (_, certificate, _, _) => certificate is not null &&
+                CryptographicOperations.FixedTimeEquals(certificate.GetRawCertData(), RemoteCertificateDer));
+        await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions {
+            TargetHost = RemoteIdentity.DeviceId,
+            ClientCertificates = new X509Certificate2Collection(localCertificate),
+            EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+            CertificateChainPolicy = new X509ChainPolicy {
+                DisableCertificateDownloads = true,
+                RevocationMode = X509RevocationMode.NoCheck,
+            },
+        }, timeout.Token);
+        var bytes = new byte[size];
+        await ssl.ReadExactlyAsync(bytes, timeout.Token);
+        return bytes;
+    }
 
     private async Task ReadLoopAsync(
         Func<KdeConnectChannel, KdeConnectPacket, CancellationToken, Task> packetHandler,
@@ -232,7 +269,7 @@ internal sealed class KdeConnectChannel : IDisposable
     {
         var bytes = new List<byte>(1024);
         var buffer = new byte[1];
-        while (bytes.Count < KdeConnectProtocol.MaximumIdentityBytes)
+        while (bytes.Count < KdeConnectProtocol.MAXIMUM_IDENTITY_BYTES)
         {
             var read = await stream.ReadAsync(buffer, cancellationToken);
             if (read == 0)

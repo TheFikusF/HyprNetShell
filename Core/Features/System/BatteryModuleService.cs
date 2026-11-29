@@ -25,11 +25,13 @@ internal sealed class BatteryModuleService(string device = "BAT0", DesktopAuthor
     private const string POWER_PROFILES_PATH = "/net/hadess/PowerProfiles";
     private const string POWER_PROFILES_INTERFACE = "net.hadess.PowerProfiles";
 
+    private const string POWER_SUPPLY_PATH = "/sys/class/power_supply";
+
     private static readonly TimeSpan BatteryRecoveryInterval = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan PowerProfilesFallbackInterval = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan DbusReconnectInterval = TimeSpan.FromSeconds(15);
 
-    private readonly string _chargeLimitPath = Path.Combine("/sys/class/power_supply", device, "charge_control_end_threshold");
+    private readonly string _chargeLimitPath = Path.Combine(POWER_SUPPLY_PATH, device, "charge_control_end_threshold");
     private readonly SemaphoreSlim _chargeLimitWriteGate = new(1, 1);
     private readonly AppConfigurationStore _configuration = AppConfigurationStore.Shared;
     private readonly object _stateGate = new();
@@ -50,6 +52,7 @@ internal sealed class BatteryModuleService(string device = "BAT0", DesktopAuthor
     private int _percentage;
     private string _status = "Unknown";
     private bool _batteryAvailable;
+    private bool _isPluggedIn;
 
     private bool _startupChargeLimitApplied;
     private Task? _batteryCallbackTask;
@@ -68,6 +71,7 @@ internal sealed class BatteryModuleService(string device = "BAT0", DesktopAuthor
             return;
         }
 
+        RefreshExternalPower();
         InitializeChargeLimit();
         await EnsureDbusInitializedAsync(cancellationToken);
 
@@ -396,9 +400,63 @@ internal sealed class BatteryModuleService(string device = "BAT0", DesktopAuthor
         }
     }
 
+    private void RefreshExternalPower()
+    {
+        bool pluggedIn;
+        try
+        {
+            pluggedIn = Directory.Exists(POWER_SUPPLY_PATH) &&
+                Directory.EnumerateDirectories(POWER_SUPPLY_PATH).Any(IsOnlineSystemSupply);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            AppLogger.Warning("Battery", "Could not read external power state from sysfs", exception);
+            return;
+        }
+
+        lock (_stateGate)
+        {
+            if (!_disposed && _isPluggedIn != pluggedIn)
+            {
+                _isPluggedIn = pluggedIn;
+                PublishSnapshotLocked();
+            }
+        }
+    }
+
+    private static bool IsOnlineSystemSupply(string path)
+    {
+        try
+        {
+            if (ReadSupplyAttribute(path, "type") is null or "Battery" ||
+                ReadSupplyAttribute(path, "scope") == "Device")
+            {
+                return false;
+            }
+
+            return ReadSupplyAttribute(path, "online") == "1";
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private static string? ReadSupplyAttribute(string path, string attribute)
+    {
+        try
+        {
+            return File.ReadAllText(Path.Combine(path, attribute)).Trim();
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+    }
+
     private void ApplyBatteryFromSysfs()
     {
-        var basePath = Path.Combine("/sys/class/power_supply", device);
+        var basePath = Path.Combine(POWER_SUPPLY_PATH, device);
         var capacityText = Read(Path.Combine(basePath, "capacity"));
         if (!int.TryParse(capacityText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var capacity))
         {
@@ -881,7 +939,7 @@ internal sealed class BatteryModuleService(string device = "BAT0", DesktopAuthor
     private void PublishSnapshotLocked()
     {
         Snapshot = _batteryAvailable
-            ? new BatterySnapshot(true, device, _percentage, _status, _chargeLimit, _powerProfiles)
+            ? new BatterySnapshot(true, device, _percentage, _status, _chargeLimit, _powerProfiles) { IsPluggedIn = _isPluggedIn }
             : BatterySnapshot.Empty with {
                 ChargeLimit = _chargeLimit,
                 PowerProfiles = _powerProfiles

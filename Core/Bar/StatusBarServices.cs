@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using HyprNetShell.Core.Bar.Common;
 using HyprNetShell.Core.Bar.Dialogs;
 using HyprNetShell.Core.Bar.MainDialogTabs;
 using HyprNetShell.Core.Configuration;
@@ -64,6 +66,7 @@ public sealed class StatusBarServices : IDisposable
 
     private BluetoothSnapshot? _lastBluetoothSnapshot;
     private int _lockScreenRequested;
+    private long _lastSecretCopyNoticeTimestamp = -1000;
     private bool _disposed;
 
     internal HistoryStore History { get; }
@@ -120,7 +123,9 @@ public sealed class StatusBarServices : IDisposable
 
         Dialogs = new DialogService();
         UrlLauncher = new UrlLauncher(Hyprland, Hyprctl, Dialogs.RequestClose);
-        Notifications = new NotificationService(Hyprland, Hyprctl, History);
+        ClipboardHistory = new ClipboardHistoryService(History, copySensitive);
+        Notifications = new NotificationService(Hyprland, Hyprctl, History, ClipboardHistory);
+        ClipboardHistory.Copied += ShowClipboardNotification;
         Screenshots = new ScreenshotService(Hyprctl);
 
         DisplayControls = new DisplayControlsModuleService();
@@ -141,9 +146,8 @@ public sealed class StatusBarServices : IDisposable
         ChatGptUsage = new ChatGptUsageService(OnlineAccounts);
         Spotify = new SpotifyPlaybackService(OnlineAccounts);
         Music = new MusicModuleService(Spotify);
-        ClipboardHistory = new ClipboardHistoryService(History, copySensitive);
         Overview = new OverviewController(Hyprland, Hyprctl, WindowThumbnails, () => Wallpapers.CurrentWallpaper, ClipboardHistory, Music);
-        KdeConnect = new KdeConnectService(ClipboardHistory);
+        KdeConnect = new KdeConnectService(ClipboardHistory, Notifications);
         DeviceBatteries = new DeviceBatteryService(Battery, Bluetooth, KdeConnect, Notifications);
         Tray = new SniTrayService();
 
@@ -184,7 +188,7 @@ public sealed class StatusBarServices : IDisposable
             new(Privacy, FastSampleInterval),
             new(DisplayControls, FastSampleInterval),
             new(Bluetooth, RecoveryInterval),
-            new(Battery, RecoveryInterval),
+            new(Battery, FastSampleInterval),
             new(SystemStats, FastSampleInterval),
 
             new(Tray, TrayRefreshInterval),
@@ -217,6 +221,28 @@ public sealed class StatusBarServices : IDisposable
         EncodedImageData? image = null,
         bool showImageAsPreview = false) =>
         Notifications.ShowLocal(title, body, iconName, storeInHistory, image, showImageAsPreview);
+
+    public bool CopyWithoutClipboardNotification(byte[] data, Func<bool> copy) =>
+        ClipboardHistory.CopyWithoutNotification(data, copy);
+
+    private void ShowClipboardNotification(ClipboardHistoryService.CopyNotice notice)
+    {
+        if (notice.IsSensitive)
+        {
+            // An explicit sensitive copy can also be reported by the Wayland watcher.
+            var now = Environment.TickCount64;
+            if (now - Interlocked.Exchange(ref _lastSecretCopyNoticeTimestamp, now) >= 1000)
+            {
+                Notifications.ShowLocal("A secret is copied!", "", "lock", storeInHistory: false);
+            }
+
+            return;
+        }
+
+        var body = notice.Text is null ? "" : WebUtility.HtmlEncode(DisplayPreview.Bound(notice.Text));
+        Notifications.ShowLocal(notice.Image is null ? "Copied to clipboard" : "Image copied", body, "copy",
+            storeInHistory: false, image: notice.Image, showImageAsPreview: notice.Image is not null);
+    }
 
     public void RefreshState()
     {
@@ -367,6 +393,7 @@ public sealed class StatusBarServices : IDisposable
         Tabs.Dispose();
         Tray.Dispose();
         KdeConnect.Dispose();
+        ClipboardHistory.Copied -= ShowClipboardNotification;
         ClipboardHistory.Dispose();
         Music.Dispose();
         Spotify.Dispose();

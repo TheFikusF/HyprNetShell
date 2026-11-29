@@ -81,19 +81,27 @@ internal static class BoundedListUi
         Node content,
         int firstItem,
         int totalItems,
-        int visibleItems, Action<float>? onScroll = null)
+        int visibleItems, Action<int> onFirstItemChanged, ScrollbarNode.DragState scrollbarDrag,
+        Action<float>? onScroll = null,
+        bool consumesScroll = false)
     {
-        if (totalItems <= visibleItems)
+        var needsScrollbar = totalItems > visibleItems;
+        if (!needsScrollbar)
         {
-            return content;
+            scrollbarDrag.Reset();
+            if (!consumesScroll)
+            {
+                return content;
+            }
         }
 
         return new BoxNode {
             HorizontalAlignment = ItemsAlignment.Stretch,
             OnScroll = onScroll,
+            ConsumesScroll = consumesScroll,
             VerticalAlignment = ItemsAlignment.Start,
             Style = Style.Spacer,
-            Children =
+            Children = needsScrollbar ?
             [
                 content,
                 new ScrollbarNode(
@@ -102,8 +110,9 @@ internal static class BoundedListUi
                     totalItems,
                     visibleItems,
                     ThemeManager.Current.Panel,
-                    ThemeManager.Current.Text.MutedColor),
-            ],
+                    ThemeManager.Current.Text.MutedColor,
+                    onFirstItemChanged: onFirstItemChanged, drag: scrollbarDrag),
+            ] : [content],
         };
     }
 
@@ -111,13 +120,14 @@ internal static class BoundedListUi
         IReadOnlyCollection<T> items,
         Func<T, int, Node> renderItem,
         int firstItem,
-        int visibleItems, Action<float>? onScroll = null) => BuildScrollableResults(new BoxNode {
+        int visibleItems, Action<int> onFirstItemChanged, ScrollbarNode.DragState scrollbarDrag,
+        Action<float>? onScroll = null) => BuildScrollableResults(new BoxNode {
             Direction = Direction.Vertical,
             HorizontalAlignment = ItemsAlignment.Stretch,
             Style = Style.Spacer,
             Children = [..items.VisibleItems(firstItem, visibleItems)
                 .Select(item => renderItem(item.Item, item.Index))],
-        }, firstItem, items.Count, visibleItems, onScroll);
+        }, firstItem, items.Count, visibleItems, onFirstItemChanged, scrollbarDrag, onScroll);
 
     private static void AlignViewport(
         ref int firstIndex,

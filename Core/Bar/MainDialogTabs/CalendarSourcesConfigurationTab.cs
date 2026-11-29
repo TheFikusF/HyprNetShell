@@ -22,6 +22,7 @@ internal sealed class CalendarSourcesConfigurationTab(
     private const int VISIBLE_SOURCE_COUNT = 6;
 
     private readonly Dictionary<string, ActionButton> _buttons = [];
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
     private readonly Dictionary<string, Ref<float>> _googleSwitchAnimations = [];
     private readonly TextInputCoordinator.Input _urlInput = inputs.Create(
         "Calendar URL",
@@ -133,7 +134,8 @@ internal sealed class CalendarSourcesConfigurationTab(
             content,
             _firstSourceIndex,
             sourceRows.Length,
-            VISIBLE_SOURCE_COUNT, delta => ScrollSources(delta, sourceRows.Length));
+            VISIBLE_SOURCE_COUNT, first => _firstSourceIndex = first, _scrollbarDrag,
+            delta => ScrollSources(delta, sourceRows.Length));
     }
 
     private BoxNode BuildGoogleCalendarRow(GoogleCalendarSource source)

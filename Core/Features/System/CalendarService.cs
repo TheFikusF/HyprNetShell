@@ -18,15 +18,21 @@ internal sealed class CalendarService : IBarDataService, IDisposable
         CalendarOccurrence[] Occurrences,
         CalendarSourceStatus Status);
 
+    private sealed record Success(CalendarOccurrence[] Occurrences);
+
+    private sealed record Failure(string Error);
+
+    private union SourceRefreshOutcome(Success, Failure);
+
     private sealed record SourceRefreshResult(
         string SourceKey,
-        CalendarOccurrence[]? Occurrences,
-        string? Error,
-        DateTime CompletedAt);
+        DateTime CompletedAt,
+        SourceRefreshOutcome Outcome);
+
+    private const int MAXIMUM_OCCURRENCES_PER_SOURCE = 50_000;
 
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(12);
-    private const int MAXIMUM_OCCURRENCES_PER_SOURCE = 50_000;
 
     private readonly Lock _stateLock = new();
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
@@ -389,17 +395,17 @@ internal sealed class CalendarService : IBarDataService, IDisposable
                 .ToHashSet(StringComparer.Ordinal);
             foreach (var result in results.Where(result => currentlyConfigured.Contains(result.SourceKey)))
             {
-                if (result.Occurrences is not null)
+                if (result.Outcome is Success success)
                 {
                     _sourceData[result.SourceKey] = new SourceData(
-                        result.Occurrences,
+                        success.Occurrences,
                         new CalendarSourceStatus(
                             result.SourceKey,
                             CalendarSourceState.Success,
                             null,
                             result.CompletedAt));
                 }
-                else
+                else if (result.Outcome is Failure failure)
                 {
                     var previous = _sourceData.GetValueOrDefault(result.SourceKey);
                     _sourceData[result.SourceKey] = new SourceData(
@@ -407,7 +413,7 @@ internal sealed class CalendarService : IBarDataService, IDisposable
                         new CalendarSourceStatus(
                             result.SourceKey,
                             CalendarSourceState.Error,
-                            result.Error,
+                            failure.Error,
                             previous?.Status.UpdatedAt));
                 }
             }
@@ -487,7 +493,7 @@ internal sealed class CalendarService : IBarDataService, IDisposable
             var occurrences = await Task.Run(
                 () => ParseOccurrences(calendarText, sourceUrl, rangeStart, rangeEnd, cancellationToken),
                 cancellationToken);
-            return new SourceRefreshResult(sourceUrl, occurrences, null, DateTime.Now);
+            return new SourceRefreshResult(sourceUrl, DateTime.Now, new Success(occurrences));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -500,7 +506,7 @@ internal sealed class CalendarService : IBarDataService, IDisposable
                 : exception.Message;
             AppLogger.Warning("Calendar", $"Could not refresh calendar source at {GetLogLabel(sourceUrl)}: {error}",
                             exception is OperationCanceledException ? null : exception);
-            return new SourceRefreshResult(sourceUrl, null, error, DateTime.Now);
+            return new SourceRefreshResult(sourceUrl, DateTime.Now, new Failure(error));
         }
     }
 
@@ -524,7 +530,7 @@ internal sealed class CalendarService : IBarDataService, IDisposable
                 rangeEnd,
                 MAXIMUM_OCCURRENCES_PER_SOURCE,
                 requestCancellation.Token);
-            return new SourceRefreshResult(sourceKey, occurrences, null, DateTime.Now);
+            return new SourceRefreshResult(sourceKey, DateTime.Now, new Success(occurrences));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -537,7 +543,7 @@ internal sealed class CalendarService : IBarDataService, IDisposable
                 : exception.Message;
             AppLogger.Warning("Calendar", $"Could not refresh Google calendar '{calendar.Name}': {error}",
                             exception is OperationCanceledException ? null : exception);
-            return new SourceRefreshResult(sourceKey, null, error, DateTime.Now);
+            return new SourceRefreshResult(sourceKey, DateTime.Now, new Failure(error));
         }
     }
 

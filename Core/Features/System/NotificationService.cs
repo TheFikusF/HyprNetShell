@@ -27,6 +27,7 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
     private readonly HyprlandService _hyprland;
     private readonly IHyprctl _hyprctl;
     private readonly HistoryStore _history;
+    private readonly ClipboardHistoryService _clipboard;
     private readonly AppIconResolver _iconResolver = new();
     private readonly List<NotificationSnapshot> _items = [];
     private uint _nextId = 1;
@@ -36,11 +37,12 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
     public string Path => OBJECT_PATH;
     public bool HandlesChildPaths => false;
 
-    public NotificationService(HyprlandService hyprland, IHyprctl hyprctl, HistoryStore history)
+    public NotificationService(HyprlandService hyprland, IHyprctl hyprctl, HistoryStore history, ClipboardHistoryService clipboard)
     {
         _hyprland = hyprland;
         _hyprctl = hyprctl;
         _history = history;
+        _clipboard = clipboard;
         _items.AddRange(history.LoadNotifications().Select(item => new NotificationSnapshot(
             item.RuntimeId,
             item.Title,
@@ -157,7 +159,8 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
         string iconName = "",
         bool storeInHistory = true,
         EncodedImageData? image = null,
-        bool showImageAsPreview = false)
+        bool showImageAsPreview = false,
+        RawImageData? transientIcon = null)
     {
         var now = DateTime.UtcNow;
         lock (_gate)
@@ -170,7 +173,7 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
                 "HyprNetShell",
                 "hyprnetshell",
                 iconName,
-                null,
+                transientIcon,
                 image,
                 [],
                 false,
@@ -664,6 +667,18 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
             }
 
             index++;
+        }
+    }
+
+    internal void CopyValue(NotificationCopyActions.Item item)
+    {
+        if (item.Kind == "code")
+        {
+            _ = _clipboard.CopySensitiveTextAsync(item.Value);
+        }
+        else
+        {
+            _ = _clipboard.CopyTextAsync(item.Value);
         }
     }
 

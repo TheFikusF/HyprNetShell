@@ -60,10 +60,10 @@ public sealed class DialogService : IDisposable
         }
     }
 
-    private sealed record PendingDialogRequest(
-        Type? WindowType = null,
-        IReadOnlyList<IMainDialogTab>? Tabs = null,
-        bool Close = false);
+    private sealed record OpenWindowRequest(Type WindowType);
+    private sealed record OpenCompositeRequest(IReadOnlyList<IMainDialogTab> Tabs);
+    private sealed record CloseWindowRequest;
+    private union PendingDialogRequest(OpenWindowRequest, OpenCompositeRequest, CloseWindowRequest);
 
     private readonly Dictionary<Type, WindowState> _windows = [];
     private readonly ConcurrentQueue<PendingDialogRequest> _pendingRequests = new();
@@ -150,7 +150,7 @@ public sealed class DialogService : IDisposable
                 $"{nameof(CompositeWindow)} must be opened with a non-empty tab collection.");
         }
 
-        _pendingRequests.Enqueue(new PendingDialogRequest(typeof(T)));
+        _pendingRequests.Enqueue(new OpenWindowRequest(typeof(T)));
     }
 
     internal void RequestOpen<T>(IReadOnlyList<IMainDialogTab> tabs) where T : class, IDialogWindow
@@ -163,13 +163,13 @@ public sealed class DialogService : IDisposable
         }
 
         ArgumentOutOfRangeException.ThrowIfZero(tabs.Count);
-        _pendingRequests.Enqueue(new PendingDialogRequest(typeof(T), tabs));
+        _pendingRequests.Enqueue(new OpenCompositeRequest(tabs));
     }
 
     internal void RequestClose()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        _pendingRequests.Enqueue(new PendingDialogRequest(Close: true));
+        _pendingRequests.Enqueue(new CloseWindowRequest());
     }
 
     public void ProcessPendingRequests()
@@ -177,20 +177,20 @@ public sealed class DialogService : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         while (_priorityWindow is null && _pendingRequests.TryDequeue(out var request))
         {
-            if (request.Close)
+            switch (request)
             {
-                Close();
-                continue;
+                case OpenWindowRequest open:
+                    OpenState(GetState(open.WindowType), restart: true);
+                    break;
+                case OpenCompositeRequest composite:
+                    var state = GetState(typeof(CompositeWindow));
+                    ((CompositeWindow)state.Window).SetTabs(composite.Tabs);
+                    OpenState(state, restart: true);
+                    break;
+                case CloseWindowRequest:
+                    Close();
+                    break;
             }
-
-            var state = GetState(request.WindowType!);
-            if (request.Tabs is { } tabs)
-            {
-                var compositeWindow = (CompositeWindow)state.Window;
-                compositeWindow.SetTabs(tabs);
-            }
-
-            OpenState(state, restart: true);
         }
     }
 

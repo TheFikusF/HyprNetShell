@@ -15,8 +15,11 @@ namespace HyprNetShell.Core.Bar.MainDialogTabs;
 internal sealed class KdeConnectTab(KdeConnectService service) : IMainDialogTab, IDisposable
 {
     private const int VISIBLE_DEVICE_COUNT = 7;
+    private const int VISIBLE_APP_COUNT = 4;
 
     private readonly Lock _stateLock = new();
+    private readonly ScrollbarNode.DragState _deviceScrollbarDrag = new();
+    private readonly ScrollbarNode.DragState _appScrollbarDrag = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Dictionary<string, ModulesCommon.BoxState> _rowStates = [];
     private readonly Dictionary<string, ActionButton> _buttonStates = [];
@@ -25,6 +28,7 @@ internal sealed class KdeConnectTab(KdeConnectService service) : IMainDialogTab,
     private string? _status;
     private int _firstIndex;
     private int _selectedIndex;
+    private int _firstAppIndex;
     private bool _disposed;
 
     public string Id => "kde-connect";
@@ -127,7 +131,43 @@ internal sealed class KdeConnectTab(KdeConnectService service) : IMainDialogTab,
                         : $"{devices.Count} device{(devices.Count == 1 ? "" : "s")}"),
                 ModulesCommon.BuildDivider(ThemeManager.Current.Border, height: 12),
                 BuildDeviceList(devices, firstIndex, busy),
+                ModulesCommon.BuildDivider(ThemeManager.Current.Border, height: 12),
+                MainDialogTabUi.BuildSectionHeader("Phone notifications", "All paired phones"),
+                MainDialogTabUi.BuildStatus("Apps appear when the phone forwards a notification."),
+                BuildNotificationApps(busy),
                 MainDialogTabUi.BuildStatus(status),
+            ],
+        };
+    }
+
+    private Node BuildNotificationApps(bool busy)
+    {
+        var apps = service.GetNotificationApps();
+        if (apps.Length == 0)
+        {
+            return MainDialogTabUi.BuildStatus("No phone apps discovered yet.");
+        }
+
+        BoundedListUi.NormalizeViewport(ref _firstAppIndex, apps.Length, VISIBLE_APP_COUNT);
+        return BoundedListUi.BuildList(apps, (app, _) => BuildNotificationToggle(app, busy),
+            _firstAppIndex, VISIBLE_APP_COUNT, first => _firstAppIndex = first, _appScrollbarDrag,
+            delta => BoundedListUi.MoveViewport(
+                ref _firstAppIndex, delta > 0.0f ? 1 : -1, apps.Length, VISIBLE_APP_COUNT));
+    }
+
+    private Node BuildNotificationToggle(KdeConnectNotificationApp app, bool busy)
+    {
+        return new BoxNode(Style.Spacer, verticalAlignment: ItemsAlignment.Center) {
+            Children =
+            [
+                ActionButton.Build(_buttonStates, $"mirror:{app.Package}", $"{app.Name}: {(app.Enabled ? "On" : "Off")}",
+                    () => StartOperation(cancellationToken => Task.Run(() =>
+                    {
+                        var result = service.SetNotificationEnabled(app.Package, !app.Enabled);
+                        return (result.Success, result.Error);
+                    }, cancellationToken), $"Saving {app.Name} notification settings..."),
+                    isEnabled: !busy, style: MainDialogTabUi.ButtonStyle),
+                new TextNode(app.Package, ThemeManager.Current.Text.SmallSize, ThemeManager.Current.Text.MutedColor),
             ],
         };
     }
@@ -143,7 +183,15 @@ internal sealed class KdeConnectTab(KdeConnectService service) : IMainDialogTab,
             devices,
             (device, index) => BuildDeviceRow(device, index, busy),
             firstIndex,
-            VISIBLE_DEVICE_COUNT);
+            VISIBLE_DEVICE_COUNT,
+            first =>
+            {
+                lock (_stateLock)
+                {
+                    _firstIndex = first;
+                    _selectedIndex = Math.Clamp(_selectedIndex, first, first + VISIBLE_DEVICE_COUNT - 1);
+                }
+            }, _deviceScrollbarDrag);
     }
 
     private BoxNode BuildDeviceRow(KdeConnectDeviceSnapshot device, int index, bool busy)

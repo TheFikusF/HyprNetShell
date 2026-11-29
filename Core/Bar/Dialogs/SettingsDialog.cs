@@ -34,7 +34,7 @@ internal sealed class SettingsDialog : IDialogWindow, IDisposable
         _tabs =
         [
             new Tab(new ConfigurationTab(services.Wallpapers, services.History, _textInputs)),
-            new Tab(new VisualsConfigurationTab()),
+            new Tab(new VisualsConfigurationTab(_textInputs)),
             ..(services.OnlineAccounts.HasConfiguredProviders
                 ? new[] { new Tab(new OnlineAccountsConfigurationTab(services.OnlineAccounts)) }
                 : []),
@@ -109,7 +109,7 @@ internal sealed class SettingsDialog : IDialogWindow, IDisposable
                 break;
         }
 
-        if (input.ScrollDelta != 0)
+        if (ActiveTab.HandleScroll && input.ScrollDelta != 0)
         {
             ActiveTab.MoveSelection(input.ScrollDelta > 0 ? SelectionDirection.Down : SelectionDirection.Up);
         }

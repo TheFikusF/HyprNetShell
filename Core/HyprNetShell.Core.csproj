@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
 
@@ -40,6 +40,7 @@
 
     <ItemGroup>
         <EmbeddedResource Include="../assets/licenses/**/*" LogicalName="HyprNetShell.Licenses/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
+
         <AdditionalFiles Include="../assets/icons/**/*.svg" />
         <AdditionalFiles Include="../assets/svgs/*.svg" />
         <EmbeddedResource Include="../assets/clock.png" LogicalName="HyprNetShell.Assets.Clock.png" />

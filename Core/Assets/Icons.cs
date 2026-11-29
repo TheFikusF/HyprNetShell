@@ -96,8 +96,8 @@ public static partial class Icons
     }
 
     [SvgAsset(
-        "assets/icons/lucide/music.svg",
-        "assets/icons/lucide/music-2.svg")]
+        "assets/icons/lucide/eighth-notes.svg",
+        "assets/icons/lucide/eighth-note.svg")]
     public static partial SvgAsset[] MusicNotes
     {
         get;
@@ -283,11 +283,7 @@ public static partial class Icons
         get;
     }
 
-    [SvgAsset("assets/icons/lucide/trash-2.svg")]
-    public static partial SvgAsset Delete
-    {
-        get;
-    }
+    public static SvgAsset Delete => Trash;
 
     [SvgAsset("assets/icons/lucide/power.svg")]
     public static partial SvgAsset Power
@@ -341,7 +337,7 @@ public static partial class Icons
         get;
     }
 
-    [SvgAsset("assets/icons/lucide/battery-warning.svg")]
+    [SvgAsset("assets/icons/lucide/battery-exclamation-point.svg")]
     public static partial SvgAsset BatteryWarning
     {
         get;

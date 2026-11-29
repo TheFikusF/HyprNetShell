@@ -28,12 +28,16 @@ public interface IRenderApi
         GradientDirection direction,
         float offset = 0.0f);
     void StrokeRect(Rect rect, float thickness, Color color);
+    /// <summary>Draws up to 32 path segments, revealing a fraction of their total length from the first point.</summary>
+    void StrokePath(ReadOnlySpan<Point> points, float thickness, Color color, float fill,
+        Color shadowColor, float shadowRadius, Point shadowOffset);
     void DrawImage(
         string imagePath,
         Rect rect,
         Color multiplicativeColor,
         bool loadAsync = false,
-        float rotationRadians = 0);
+        float rotationRadians = 0,
+        float cornerRadius = 0);
     /// <summary>Draws an alpha-mask Gaussian shadow; blurRadius is the three-sigma support in screen pixels.</summary>
     void DrawImageShadow(string imagePath, Rect rect, Color shadowColor, float blurRadius,
         float offsetX = 0, float offsetY = 2, bool loadAsync = false);

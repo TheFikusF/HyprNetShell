@@ -30,6 +30,7 @@ public sealed unsafe partial class Renderer : IRenderApi, IDisposable
 
         _gl = GL.GetApi(getProcAddress);
         _crystalSphere = new CrystalSphereShader(_gl);
+
         _sphericalImage = new SphericalImageShader(_gl);
         _programShader = new ColoredShader(_gl);
 
@@ -118,6 +119,7 @@ public sealed unsafe partial class Renderer : IRenderApi, IDisposable
         _textureProgramShader.Dispose();
         _svgTextureProgramShader.Dispose();
         _imageShadowProgramShader.Dispose();
+
         _crystalSphere.Dispose();
         _sphericalImage.Dispose();
         _textureRepository.Dispose();

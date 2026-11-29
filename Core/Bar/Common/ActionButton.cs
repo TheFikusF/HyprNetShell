@@ -20,6 +20,7 @@ public class ActionButton
         public int? TextSize { get; init; }
         public float DisabledOpacity { get; init; }
         public bool HoverWhenDisabled { get; init; }
+        public ItemsAlignment HorizontalAlignment { get; init; } = ItemsAlignment.Center;
 
         public static ButtonStyle Default => new() {
             Background = ThemeManager.Current.Panel,
@@ -31,6 +32,8 @@ public class ActionButton
             IconSize = 16,
             DisabledOpacity = 0.5f,
         };
+
+        public ButtonStyle() { }
     }
 
     private readonly ModulesCommon.BoxState _state = new();
@@ -56,7 +59,8 @@ public class ActionButton
         SvgAsset? icon = null,
         bool isEnabled = true,
         ButtonStyle? style = null,
-        float flex = 0)
+        float flex = 0,
+        ICollection<Node>? content = null)
         where TKey : notnull
         where TButton : ActionButton, new()
     {
@@ -72,10 +76,12 @@ public class ActionButton
         button.IsEnabled = isEnabled;
         button._style = style;
         button.Flex = flex;
-        return button.Build();
+        return button.Build(content);
     }
 
-    public BoxNode Build()
+    public BoxNode Build() => Build(null);
+
+    private BoxNode Build(ICollection<Node>? content)
     {
         var style = Style;
         if (!_initialized)
@@ -90,6 +96,25 @@ public class ActionButton
         }
 
         _state.UpdateColor(style.Background);
+        return new BoxNode {
+            Flex = Flex,
+            HorizontalAlignment = style.HorizontalAlignment,
+            VerticalAlignment = ItemsAlignment.Center,
+            IsHovered = IsEnabled || style.HoverWhenDisabled ? _state.Hovered : null,
+            OnClick = IsEnabled ? Invoke : null,
+            Opacity = IsEnabled ? 1.0f : style.DisabledOpacity,
+            Style = ModulesCommon.ModuleStyle(_state.Background) with {
+                Padding = style.Padding,
+                BorderRadius = style.BorderRadius,
+                BorderWidth = 0,
+                Spacing = style.Spacing,
+            },
+            Children = content ?? BuildContent(style),
+        };
+    }
+
+    private List<Node> BuildContent(ButtonStyle style)
+    {
         var foreground = IsEnabled ? style.Foreground : style.DisabledForeground;
         var children = new List<Node>();
         if (Icon is { } icon)
@@ -106,21 +131,7 @@ public class ActionButton
             }
         }
 
-        return new BoxNode {
-            Flex = Flex,
-            HorizontalAlignment = ItemsAlignment.Center,
-            VerticalAlignment = ItemsAlignment.Center,
-            IsHovered = IsEnabled || style.HoverWhenDisabled ? _state.Hovered : null,
-            OnClick = IsEnabled ? Invoke : null,
-            Opacity = IsEnabled ? 1.0f : style.DisabledOpacity,
-            Style = ModulesCommon.ModuleStyle(_state.Background) with {
-                Padding = style.Padding,
-                BorderRadius = style.BorderRadius,
-                BorderWidth = 0,
-                Spacing = style.Spacing,
-            },
-            Children = children,
-        };
+        return children;
     }
 
     private void Invoke()

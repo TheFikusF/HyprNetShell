@@ -7,6 +7,10 @@ internal static partial class AuthorizationNative
 {
     private const string LIBRARY = "hypr_layer";
 
+    [LibraryImport(LIBRARY, EntryPoint = "hypr_verify_session_password")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int VerifySessionPassword(ref byte password);
+
     [LibraryImport(LIBRARY, EntryPoint = "hypr_polkit_start")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial nint StartPolkit();

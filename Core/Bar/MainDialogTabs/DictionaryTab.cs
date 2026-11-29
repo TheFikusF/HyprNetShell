@@ -26,6 +26,7 @@ internal sealed class DictionaryTab(
     private const int SEARCH_SELECTION_INDEX = -1;
 
     private readonly Lock _stateLock = new();
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
     private readonly Dictionary<int, ResultState> _resultStates = [];
     private readonly ModulesCommon.BoxState _searchState = new();
     private readonly TextInputCoordinator.Input _queryInput = inputs.Create(
@@ -188,7 +189,18 @@ internal sealed class DictionaryTab(
                 content,
                 firstIndex,
                 result.Items.Count,
-                VISIBLE_RESULT_COUNT),
+                VISIBLE_RESULT_COUNT,
+                first =>
+                {
+                    lock (_stateLock)
+                    {
+                        _firstIndex = Math.Min(first, Math.Max(0, _result.Items.Count - VISIBLE_RESULT_COUNT));
+                        if (_selectedIndex >= 0)
+                        {
+                            _selectedIndex = Math.Clamp(_selectedIndex, _firstIndex, _firstIndex + VISIBLE_RESULT_COUNT - 1);
+                        }
+                    }
+                }, _scrollbarDrag),
         };
         if (result.Errors.Count > 0)
         {

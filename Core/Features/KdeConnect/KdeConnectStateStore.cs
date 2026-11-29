@@ -8,11 +8,15 @@ namespace HyprNetShell.Core.Features.KdeConnect;
 internal sealed class KdeConnectStateStore : IDisposable
 {
     private const string LOG_CATEGORY = "KdeConnect";
+    private const int MAX_NOTIFICATION_APPS = 512;
 
     private readonly Lock _gate = new();
     private readonly string _directory;
     private readonly string _pairedPath;
     private readonly Dictionary<string, PairedDevice> _paired = new(StringComparer.Ordinal);
+
+    private readonly string _notificationsPath;
+    private readonly Dictionary<string, KdeConnectNotificationApp> _notificationApps = new(StringComparer.Ordinal);
 
     internal string DeviceId
     {
@@ -36,6 +40,7 @@ internal sealed class KdeConnectStateStore : IDisposable
             "hyprnetshell",
             "kdeconnect");
         _pairedPath = Path.Combine(_directory, "paired-devices.json");
+        _notificationsPath = Path.Combine(_directory, "notification-apps.json");
 
         Directory.CreateDirectory(_directory);
         SetDirectoryPermissions(_directory);
@@ -47,6 +52,7 @@ internal sealed class KdeConnectStateStore : IDisposable
         Certificate = LoadOrCreateCertificate(certificatePath, DeviceId);
         WriteIdentity(identityPath, DeviceId);
         LoadPairedDevices();
+        LoadNotificationApps();
     }
 
     internal IReadOnlyCollection<PairedDevice> PairedDevices
@@ -87,6 +93,103 @@ internal sealed class KdeConnectStateStore : IDisposable
             }
         }
     }
+
+    internal KdeConnectNotificationApp[] GetNotificationApps() => _notificationApps.Values
+        .OrderBy(app => app.Name, StringComparer.OrdinalIgnoreCase)
+        .ThenBy(app => app.Package, StringComparer.Ordinal)
+        .ToArray();
+
+    internal KdeConnectNotificationApp? GetNotificationApp(string package) => _notificationApps.GetValueOrDefault(package);
+
+    internal KdeConnectNotificationApp? LearnNotificationApp(string package, string name)
+    {
+        var existing = GetNotificationApp(package);
+        if (existing is not null && (existing.Name != package || string.IsNullOrWhiteSpace(name)))
+        {
+            return existing;
+        }
+
+        if (existing is null && _notificationApps.Count >= MAX_NOTIFICATION_APPS)
+        {
+            return null;
+        }
+
+        name = name.Trim();
+        var app = new KdeConnectNotificationApp(package, name.Length == 0 ? package : name, existing?.Enabled == true);
+        if (app != existing)
+        {
+            try
+            {
+                SaveNotificationApp(app);
+            }
+            catch (Exception exception)
+            {
+                AppLogger.Warning(LOG_CATEGORY, "Could not persist a discovered phone app", exception);
+                _notificationApps[package] = app;
+            }
+        }
+
+        return app;
+    }
+
+    internal void SaveNotificationApp(KdeConnectNotificationApp app)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartArray();
+            foreach (var item in _notificationApps.Values.Where(item => item.Package != app.Package).Append(app)
+                .OrderBy(item => item.Package, StringComparer.Ordinal))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("package", item.Package);
+                writer.WriteString("name", item.Name);
+                writer.WriteBoolean("enabled", item.Enabled);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+        }
+
+        AtomicWrite(_notificationsPath, stream.ToArray());
+        _notificationApps[app.Package] = app;
+    }
+
+    private void LoadNotificationApps()
+    {
+        try
+        {
+            if (!File.Exists(_notificationsPath))
+            {
+                return;
+            }
+
+            using var document = JsonDocument.Parse(File.ReadAllBytes(_notificationsPath));
+            SetFilePermissions(_notificationsPath);
+            foreach (var entry in document.RootElement.EnumerateArray().Take(MAX_NOTIFICATION_APPS))
+            {
+                // Older versions saved only a list of enabled package names.
+                if (entry.ValueKind == JsonValueKind.String && entry.GetString() is { } legacy && IsValidNotificationPackage(legacy))
+                {
+                    _notificationApps[legacy] = new(legacy, legacy, true);
+                }
+                else if (entry.ValueKind == JsonValueKind.Object && TryGetString(entry, "package", out var package) &&
+                    IsValidNotificationPackage(package))
+                {
+                    var name = TryGetString(entry, "name", out var label) && label.Length <= 128 ? label : package;
+                    var enabled = entry.TryGetProperty("enabled", out var setting) && setting.ValueKind == JsonValueKind.True;
+                    _notificationApps[package] = new(package, name, enabled);
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Warning(LOG_CATEGORY, "Could not load KDE Connect notification settings; mirroring is off", exception);
+        }
+    }
+
+    internal static bool IsValidNotificationPackage(string package) => package.Length is > 0 and <= 255 &&
+        package.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '_');
 
     private static string? LoadDeviceId(string path)
     {
@@ -305,5 +408,7 @@ internal sealed class KdeConnectStateStore : IDisposable
 
     public void Dispose() => Certificate.Dispose();
 }
+
+internal sealed record KdeConnectNotificationApp(string Package, string Name, bool Enabled);
 
 internal sealed record PairedDevice(string Id, string Name, string DeviceType, byte[] CertificateDer);

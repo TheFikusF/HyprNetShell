@@ -24,6 +24,7 @@ internal sealed class AppConfiguration
 internal sealed class VisualsConfiguration
 {
     public bool CrystalOverview { get; set; } = true;
+    public string ProfilePicturePath { get; set; } = "";
 }
 
 internal sealed class WallpaperConfiguration

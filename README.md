@@ -1,4 +1,4 @@
-<img width="1920" height="69" alt="HyprNetShell status bar" src="https://github.com/user-attachments/assets/96eabc48-c185-4ef3-b153-fb05bbcba1c5" />
+![HyprNetShell status bar](media/preview.png)
 
 # HyprNetShell
 
@@ -7,36 +7,6 @@ An experimental Linux status bar and desktop shell for **Hyprland**, written in 
 Features include workspaces, system and media controls, notifications, a system tray, an application launcher, clipboard history, wallpapers, screenshots, and a lock screen.
 
 This is a work in progress, not a polished drop-in desktop. Hyprland is the intended environment; other layer-shell compositors may support the bar, but Hyprland-specific features will not work there.
-
-## Authenticator
-
-The **Authenticator** tab supports TOTP and HOTP accounts through [Otp.NET](https://github.com/kspearrin/Otp.NET), with SHA-1/SHA-256/SHA-512 and 6/8-digit codes. TOTP displays live codes and countdowns, including custom periods. HOTP uses an explicit **Generate & copy** action: the next counter is persisted before the code is made available. Opening, searching, and refreshing do not consume counters. If copying fails, **Retry copy** reuses the generated HOTP code without advancing its counter. Retry codes are retained only in memory for up to five minutes and are discarded after successful copying or tab disposal. Search by issuer or account, use Up/Down to select, and press Enter to copy TOTP or generate HOTP.
-
-A running Linux Secret Service (such as GNOME Keyring or KeePassXC's Secret Service integration) with an unlocked default collection is required. Account seeds and metadata are stored together in the keyring, never in shell settings. Keyring failures are shown in the tab; unlock/start the service and select **Retry keyring load**. Accurate system time is required for valid codes.
-
-Use **Import account** to paste a standard `otpauth://totp` or `otpauth://hotp` URI, or a Google Authenticator `otpauth-migration://offline?data=…` export URI decoded from a QR **offline**. Migration decoding is local; no converter is needed. Import each page of a multi-QR export separately. Reimporting matching HOTP accounts never lowers their saved counters. Never upload export QRs or URIs to an online converter.
-
-Import fields are masked. Import URIs and copied codes are excluded from HyprNetShell's clipboard history; standalone 6/8-digit numbers are also excluded conservatively, including when loading existing history. Code copying uses native Wayland `ext-data-control-v1`, offering text plus `x-kde-passwordManagerHint=secret`. It does not require `wl-copy` and never falls back to unmarked copying. This hint is a convention, not a universal privacy guarantee: other clipboard managers may ignore it, so disable their history while handling secrets. This does not erase older database backups or external clipboard histories. Existing custom window layouts can enable **Authenticator** in their tab configuration; new default layouts include it automatically.
-
-## Screenshot text and QR scanning
-
-Press **Shift+PrintScreen** and select an area to copy decoded QR-code content to the clipboard. Multiple QR results are separated by newlines; links are never opened automatically. If no QR code is found, the selection falls back to text recognition.
-
-QR scanning uses bundled [quirc](https://github.com/dlbeer/quirc) v1.2; no ZBar runtime is needed. Normal managed builds load `libhypr_qr.so` with quirc statically linked, and NativeAOT links the decoder into the executable. ASCII/UTF-8 payloads are copied as text; binary, invalid UTF-8, and explicitly declared legacy encodings are skipped. Mirrored codes are retried. Text recognition requires `libtesseract` and English language data. Scanning runs locally without uploading the screenshot or logging decoded content.
-
-## Wallpapers
-
-Wallpapers are rendered by HyprNetShell itself; `hyprpaper` is no longer needed. Remove any separate `hyprpaper` autostart entry to avoid competing background surfaces. The wallpaper picker and slideshow apply the selected image to every output using centered cover scaling. Background surfaces follow monitor hotplug and scaling, accept no input, and reserve no desktop space. They live only while HyprNetShell is running.
-
-The first wallpaper appears immediately; subsequent selections and slideshow changes crossfade over two seconds. Selecting another wallpaper during a transition starts the new fade from the last submitted blend. Transition rendering stops once the fade completes.
-
-Image support follows the built-in decoder; unsupported or invalid files are logged without replacing the current wallpaper. Animated images are displayed as still images.
-
-## Color temperature
-
-Color temperature is controlled natively through Hyprland's CTM protocol; `hyprsunset` is no longer needed. **Stop any running `hyprsunset` instance and remove its autostart entry before launching HyprNetShell**, because Hyprland CTM control is exclusive and cannot be shared with another controller.
-
-The native range is 2000–6500 K; 6500 K is the identity transform (no color adjustment). Existing manual controls and the saved temperature schedule are preserved. HyprNetShell resets the color transform on shutdown. If the compositor does not support the required protocol or exclusive control cannot be acquired, color-temperature controls show as unavailable.
 
 ## System authentication
 
@@ -51,7 +21,7 @@ Selecting **Drives** in **System Info** runs one SMART check using `smartctl` (f
 You need:
 
 - Linux x86-64 and a running Hyprland session;
-- .NET 10 SDK, Clang, `pkg-config`, Meson, and Ninja;
+- .NET 11 SDK, Clang, `pkg-config`, Meson, and Ninja;
 - development files for Wayland client/EGL, EGL/OpenGL, xkbcommon, PAM, and the polkit agent library, plus `wayland-scanner`;
 - GLib/GIO runtime libraries. WirePlumber 0.5 development files are optional for the native audio integration.
 
@@ -121,6 +91,10 @@ Client IDs can be entered in Settings or supplied through `HYPRNETSHELL_GOOGLE_C
 `Application/` handles startup and shell orchestration; `Core/` contains features and bar modules; `GUI/` provides layout and controls; `Rendering/` owns OpenGL drawing; `Native/` handles Wayland and interop; `Generators/` embeds SVG assets.
 
 See [`AGENTS.md`](AGENTS.md) for architecture, development conventions, and validation commands.
+
+## Updating Lucide icons
+
+Run `python3 scripts/update-lucide.py` to vendor the latest stable Lucide release, or pass a tag such as `1.84.0` to reproduce a specific version. The script updates core SVGs in `assets/icons/lucide/`, Lab SVGs in `assets/icons/lucide/lab/`, and the bundled license notices. If upstream renames an icon used by the application, update its path in `Core/Assets/` before rerunning the script.
 
 ## License
 

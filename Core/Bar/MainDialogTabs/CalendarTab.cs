@@ -16,6 +16,7 @@ internal sealed class CalendarTab : IMainDialogTab
     private const int VISIBLE_EVENT_COUNT = 7;
 
     private readonly CalendarService _calendar;
+    private readonly ScrollbarNode.DragState _scrollbarDrag = new();
 
     private readonly CalendarWidget _month;
     private readonly ActionButton _refreshButton = new();
@@ -122,7 +123,8 @@ internal sealed class CalendarTab : IMainDialogTab
             MainDialogTabUi.BuildSectionHeader(_selectedDate.ToString("dddd, MMMM d"),
                 events.Count == 0 ? "No events" : $"{events.Count} event{(events.Count == 1 ? "" : "s")}"),
 
-            BuildEventsList(events, _firstEventIndex, VISIBLE_EVENT_COUNT, _buttonStates, delta => ScrollEvents(delta, events.Count))
+            BuildEventsList(events, _firstEventIndex, VISIBLE_EVENT_COUNT, _buttonStates,
+                            first => _firstEventIndex = first, _scrollbarDrag, delta => ScrollEvents(delta, events.Count))
         ],
     };
 
@@ -130,11 +132,11 @@ internal sealed class CalendarTab : IMainDialogTab
         IReadOnlyList<CalendarOccurrence> events,
         int firstIndex,
         int visibleEvents, Dictionary<string, ModulesCommon.BoxState> buttonStates,
-        Action<float> onScroll) => events.Count == 0
+        Action<int> onFirstItemChanged, ScrollbarNode.DragState scrollbarDrag, Action<float> onScroll) => events.Count == 0
             ? MainDialogTabUi.BuildMessage("Nothing scheduled for this day.")
             : BoundedListUi.BuildList(events,
                 (occurrence, index) => BuildEvent(occurrence, index, buttonStates),
-                firstIndex, visibleEvents, onScroll);
+                firstIndex, visibleEvents, onFirstItemChanged, scrollbarDrag, onScroll);
 
     private static BoxNode BuildEvent(
         CalendarOccurrence occurrence,

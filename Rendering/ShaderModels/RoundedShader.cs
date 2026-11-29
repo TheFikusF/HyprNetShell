@@ -24,6 +24,18 @@ internal sealed partial class RoundedShader
     [Uniform("uGradientStopCount")]
     public partial int GradientStopCount { get; set; }
 
+    [Uniform("uPathSegments")]
+    public partial Vector4[] PathSegments { get; set; }
+
+    [Uniform("uPathSegmentCount")]
+    public partial int PathSegmentCount { get; set; }
+
+    [Uniform("uPathParameters")]
+    public partial Vector4 PathParameters { get; set; }
+
+    [Uniform("uPathShadowColor")]
+    public partial Vector4 PathShadowColor { get; set; }
+
     internal void UploadGradient(Gradient gradient, GradientDirection direction, float offset)
     {
         Bind();

@@ -13,6 +13,7 @@ public sealed unsafe partial class Renderer
     private const int ROUNDED_MODE_BORDER = 1;
     private const int ROUNDED_MODE_GRADIENT = 2;
     private const int ROUNDED_MODE_SHADOW = 3;
+    private const int ROUNDED_MODE_PATH = 4;
 
     private readonly RoundedShader _roundedProgramShader;
     private readonly RoundedGeometryBatch _roundedGeometry;

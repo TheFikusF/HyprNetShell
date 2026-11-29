@@ -17,9 +17,7 @@ internal sealed class CompositeWindowsConfigurationTab(
 {
     private readonly Dictionary<string, ModulesCommon.BoxState> _buttonStates = [];
     private readonly Dictionary<string, ActionButton> _buttons = [];
-    private int _selectedIndex;
-    private bool _isNew;
-    private string _id = "";
+    private readonly ScrollbarNode.DragState _tabScrollbarDrag = new();
     private readonly TextInputCoordinator.Input _nameInput = inputs.Create(
         "Name",
         "",
@@ -33,12 +31,17 @@ internal sealed class CompositeWindowsConfigurationTab(
         80,
         transform: value => value.ToUpperInvariant());
 
+    private int _selectedIndex;
+    private int _firstTabRow;
+    private bool _isNew;
+    private string _id = "";
     private List<string> _tabs = [];
     private string _message = "";
 
     public string Id => "composite-windows";
     public string Title => "Composite windows";
     public SvgAsset Icon => Icons.CompositeWindow;
+    public bool HandleScroll => false;
 
     public void Activate()
     {
@@ -51,7 +54,6 @@ internal sealed class CompositeWindowsConfigurationTab(
             StartNew();
         }
     }
-
 
     public void MoveSelection(SelectionDirection direction)
     {
@@ -137,25 +139,36 @@ internal sealed class CompositeWindowsConfigurationTab(
         };
     }
 
-
-    private BoxNode BuildTabGrid()
+    private Node BuildTabGrid()
     {
+        const int VISIBLE_ROWS = BoundedListUi.DEFAULT_VISIBLE_ITEM_COUNT;
         var orderedTabs = OrderedTabs().ToArray();
-        var columnLength = (orderedTabs.Length + 1) / 2;
-        return new BoxNode(Style.Spacer, ItemsAlignment.Stretch, ItemsAlignment.Start) {
+        var rowCount = (orderedTabs.Length + 1) / 2;
+        if (rowCount == 0)
+        {
+            return new BoxNode();
+        }
+
+        BoundedListUi.NormalizeViewport(ref _firstTabRow, rowCount, VISIBLE_ROWS);
+        var content = new BoxNode(Style.Spacer, ItemsAlignment.Stretch, ItemsAlignment.Start) {
             Children =
             [
                 ..orderedTabs
-                    .Chunk(columnLength)
+                    .Chunk(rowCount)
                     .Select(column => new BoxNode
                     {
                         Direction = Direction.Vertical,
                         HorizontalAlignment = ItemsAlignment.Stretch,
                         Style = Style.Spacer,
-                        Children = [..column.Select(BuildTabToggle)],
+                        Children = [..column.Skip(_firstTabRow).Take(VISIBLE_ROWS).Select(BuildTabToggle)],
                     }),
             ],
         };
+        return BoundedListUi.BuildScrollableResults(
+            content, _firstTabRow, rowCount, VISIBLE_ROWS,
+            firstRow => _firstTabRow = firstRow, _tabScrollbarDrag,
+            delta => BoundedListUi.MoveViewport(ref _firstTabRow, Math.Sign(delta), rowCount, VISIBLE_ROWS),
+            consumesScroll: true);
     }
 
     private IEnumerable<IMainDialogTab> OrderedTabs()

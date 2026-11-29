@@ -12,7 +12,8 @@ public sealed record DeviceBatterySnapshot(
     string Name,
     DeviceBatterySource Source,
     int Percentage,
-    bool? IsCharging);
+    bool? IsCharging,
+    string? BluetoothIcon = null);
 
 public sealed record DeviceBatteriesSnapshot(IReadOnlyList<DeviceBatterySnapshot> Devices)
 {

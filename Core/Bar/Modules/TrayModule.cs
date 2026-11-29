@@ -12,8 +12,7 @@ using HyprNetShell.Rendering.Primitives;
 
 namespace HyprNetShell.Core.Bar.Modules;
 
-internal sealed class TrayModule(
-    SniTrayService service, PopupCoordinator popupCoordinator) : IDrawableModule
+internal sealed class TrayModule(SniTrayService service, PopupCoordinator popupCoordinator) : IDrawableModule
 {
     private const float EXPANSION_ANIMATION_DECAY = 18.0f;
     private const int ITEM_WIDTH = 30;
@@ -96,20 +95,20 @@ internal sealed class TrayModule(
 
     private BoxNode BuildPopup(TrayItemSnapshot item)
     {
-        var rows = item.Menu?.Rows;
+        var rows = item.MenuRows;
         return new BoxNode {
             Direction = Direction.Vertical,
             HorizontalAlignment = ItemsAlignment.Stretch,
             Style = ModulesCommon.PopupStyle(),
-            Children = rows is { Count: > 0 }
+            Children = rows.Count > 0
                 ? rows.Select(row => BuildRow(item, row)).ToArray()
                 : [new TextNode(item.Title, color: ThemeManager.Current.Text.MutedColor)],
         };
     }
 
-    private Node BuildRow(TrayItemSnapshot item, PopupRowSnapshot row)
+    private Node BuildRow(TrayItemSnapshot item, TrayMenuRow row)
     {
-        if (row.Kind == PopupRowKind.Separator)
+        if (row.Kind == TrayMenuRowKind.Separator)
         {
             return ModulesCommon.BuildDivider(ThemeManager.Current.Border, height: 12);
         }

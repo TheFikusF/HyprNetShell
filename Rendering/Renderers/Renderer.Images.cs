@@ -22,7 +22,8 @@ public sealed unsafe partial class Renderer
         Rect rect,
         Color multiplicativeColor,
         bool loadAsync = false,
-        float rotationRadians = 0)
+        float rotationRadians = 0,
+        float cornerRadius = 0)
     {
         if (rect.Width <= 0 || rect.Height <= 0 || string.IsNullOrWhiteSpace(imagePath))
         {
@@ -41,7 +42,16 @@ public sealed unsafe partial class Renderer
             return;
         }
 
+        if (cornerRadius > 0f)
+        {
+            SetImageCornerRadius(rect, cornerRadius);
+        }
+
         DrawTexture(texture.Value, rect, multiplicativeColor, _textureProgramShader, rotationRadians);
+        if (cornerRadius > 0f)
+        {
+            FinishRoundedImage();
+        }
     }
 
     public void DrawRoundedImage(RawImageData image, Rect rect, float radius, Color color)
@@ -52,10 +62,20 @@ public sealed unsafe partial class Renderer
         }
 
         FlushPendingGeometry();
+        SetImageCornerRadius(rect, radius);
+        DrawImage(image, rect, color);
+        FinishRoundedImage();
+    }
+
+    private void SetImageCornerRadius(Rect rect, float radius)
+    {
         _textureProgramShader.Bind();
         _textureProgramShader.CornerRadius = Math.Clamp(radius, 0, Math.Min(rect.Width, rect.Height) / 2);
         _textureProgramShader.ImageSize = new Vector2(rect.Width, rect.Height);
-        DrawImage(image, rect, color);
+    }
+
+    private void FinishRoundedImage()
+    {
         // Rounded-image uniforms must not affect subsequent unrounded texture batches.
         FlushTextureGeometry();
         _textureProgramShader.CornerRadius = 0f;
