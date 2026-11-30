@@ -13,6 +13,7 @@ internal sealed class ClipboardHistoryService : IDisposable
 
     private const int MAX_ENTRY_BYTES = 64 * 1024 * 1024;
     private const int MAX_HISTORY_BYTES = 256 * 1024 * 1024;
+    private const int DUPLICATE_NOTICE_WINDOW_MS = 15_000;
 
     private static readonly string[] PreferredImageTypes =
     [
@@ -37,6 +38,7 @@ internal sealed class ClipboardHistoryService : IDisposable
     private int _version;
     private long _lastChangeTimestamp;
     private (string Hash, long ExpiresAt)? _quietCopy;
+    private (string Hash, bool IsSensitive, long Timestamp)? _lastCopyNotice;
 
     public int Version => Volatile.Read(ref _version);
     internal long LastChangeTimestamp => Interlocked.Read(ref _lastChangeTimestamp);
@@ -191,7 +193,7 @@ internal sealed class ClipboardHistoryService : IDisposable
             if (copied)
             {
                 Interlocked.Exchange(ref _lastChangeTimestamp, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-                Copied?.Invoke(new CopyNotice(IsSensitive: true));
+                NotifyCopy(new CopyNotice(IsSensitive: true), hash);
             }
             else if (!cancellationToken.IsCancellationRequested)
             {
@@ -328,7 +330,7 @@ internal sealed class ClipboardHistoryService : IDisposable
             if (notify)
             {
                 Interlocked.Exchange(ref _lastChangeTimestamp, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-                Copied?.Invoke(new CopyNotice(IsSensitive: true));
+                NotifyCopy(new CopyNotice(IsSensitive: true));
             }
 
             return;
@@ -339,7 +341,7 @@ internal sealed class ClipboardHistoryService : IDisposable
         {
             if (notify)
             {
-                Copied?.Invoke(new CopyNotice(IsSensitive: false));
+                NotifyCopy(new CopyNotice(IsSensitive: false));
             }
 
             return;
@@ -361,8 +363,25 @@ internal sealed class ClipboardHistoryService : IDisposable
         var notice = AddEntry(mimeType, data, hash);
         if (notify && !quiet)
         {
-            Copied?.Invoke(notice);
+            NotifyCopy(notice, hash);
         }
+    }
+
+    private void NotifyCopy(CopyNotice notice, string? hash = null)
+    {
+        lock (_gate)
+        {
+            var now = Environment.TickCount64;
+            var previous = _lastCopyNotice;
+            _lastCopyNotice = hash is null ? null : (hash, notice.IsSensitive, now);
+            if (hash is not null && previous is { } last && last.Hash == hash &&
+                last.IsSensitive == notice.IsSensitive && now - last.Timestamp <= DUPLICATE_NOTICE_WINDOW_MS)
+            {
+                return;
+            }
+        }
+
+        Copied?.Invoke(notice);
     }
 
     private bool TakeQuietCopy(string hash)
