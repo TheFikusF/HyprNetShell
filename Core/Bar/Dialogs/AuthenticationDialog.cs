@@ -31,7 +31,7 @@ public sealed class AuthorizationDialogController
     }
 
     public void HandleSensitiveInput(int pressedKey, ReadOnlySpan<char> text, bool controlPressed) =>
-        _window.HandleSensitiveInput(DialogService.ToDialogKey(pressedKey, text), text, controlPressed);
+        _window.HandleSensitiveInput(pressedKey, text, controlPressed);
 
     public void Cancel()
     {
@@ -71,34 +71,18 @@ internal sealed class AuthenticationDialog(DesktopAuthorization authorization) :
 
     public DialogInputResult HandleInput(DialogInput input) => DialogInputResult.None;
 
-    internal void HandleSensitiveInput(DialogKey key, ReadOnlySpan<char> text, bool controlPressed)
+    internal void HandleSensitiveInput(int pressedKey, ReadOnlySpan<char> text, bool controlPressed)
     {
         if (Prompt is not { } prompt)
         {
             return;
         }
 
-        if (key == DialogKey.Escape)
-        {
-            authorization.Cancel(prompt.Id);
-            return;
-        }
-
-        // A frame can contain printable text followed by Enter or Backspace.
-        if (!controlPressed && !text.IsEmpty)
-        {
-            authorization.Append(prompt.Id, text);
-        }
-
-        switch (key)
-        {
-            case DialogKey.Backspace:
-                authorization.Backspace(prompt.Id);
-                break;
-            case DialogKey.Enter:
-                authorization.Submit(prompt.Id);
-                break;
-        }
+        AuthenticationInput.Handle(pressedKey, text, controlPressed,
+            value => authorization.Append(prompt.Id, value),
+            () => authorization.Backspace(prompt.Id),
+            () => authorization.Submit(prompt.Id),
+            () => authorization.Cancel(prompt.Id));
     }
 
     public Node Draw()

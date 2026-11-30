@@ -177,8 +177,7 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
 
         if (!_unlocked)
         {
-            return new BoxNode
-            {
+            return new BoxNode {
                 Direction = Direction.Vertical,
                 HorizontalAlignment = ItemsAlignment.Center,
                 Style = new Style { Spacing = 12 },
@@ -347,8 +346,7 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
     private static Node BuildCountdown(AuthenticatorAccountSnapshot account)
     {
         var theme = ThemeManager.Current;
-        var label = account.Seconds switch
-        {
+        var label = account.Seconds switch {
             >= 3600 => $"{Math.Ceiling(account.Seconds / 3600d)}h",
             >= 60 => $"{Math.Ceiling(account.Seconds / 60d)}m",
             _ => $"{account.Seconds}s",

@@ -27,6 +27,7 @@ internal sealed class PowerModule(
     private static readonly Color HostColor = Color.FromRgb(215, 135, 223);
 
     private readonly Ref<bool> _settingsHovered = new();
+    private readonly Ref<bool> _helpHovered = new();
     private readonly Ref<bool> _lockHovered = new();
     private readonly Ref<bool> _logoutHovered = new();
     private readonly Ref<bool> _powerOffHovered = new();
@@ -66,6 +67,7 @@ internal sealed class PowerModule(
             BuildProfileHeader(),
             ModulesCommon.BuildDivider(ThemeManager.Current.Border, height: 12),
             BuildAction("Settings", Icons.Settings, Color.FromRgb(95, 120, 190), _settingsHovered, OpenSettings),
+            BuildAction("Keyboard shortcuts", Icons.Keyboard, Color.FromRgb(75, 145, 145), _helpHovered, OpenHelp),
             BuildAction("Lock screen", Icons.Lock, Color.FromRgb(70, 125, 210), _lockHovered, LockScreen),
             BuildAction("Log out", Icons.LogOut, Color.FromRgb(185, 95, 195), _logoutHovered, Logout),
             BuildAction("Power off", Icons.PowerOff, Color.FromRgb(210, 55, 55), _powerOffHovered,
@@ -137,6 +139,12 @@ internal sealed class PowerModule(
     {
         _node.ClosePopup();
         dialogs.Open<SettingsDialog>();
+    }
+
+    private void OpenHelp()
+    {
+        _node.ClosePopup();
+        dialogs.Open<ShortcutHelpDialog>();
     }
 
     private void LockScreen()

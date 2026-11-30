@@ -51,6 +51,7 @@ internal sealed class CompositeWindowService : IDisposable
 
                 if (!await _hyprctl.Bind(
                         definition.Hotkey,
+                        $"Open {definition.Name}",
                         () => _dialogs.RequestOpen<CompositeWindow>(windowTabs),
                         new HyprlandBindOptions(Transparent: true),
                         cancellationToken))

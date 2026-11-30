@@ -16,22 +16,28 @@ public enum LockScreenStatus
     Error,
 }
 
-public sealed class LockScreenView()
+public sealed class LockScreenView
 {
     public Node Build(
         int width,
         int height,
         int passwordLength,
         LockScreenStatus status,
-        RawImageData? background)
+        RawImageData? background,
+        string? account = null,
+        string? prompt = null,
+        string? visibleInput = null,
+        string fieldPlaceholder = "Password",
+        bool showField = true,
+        Node? accountPicker = null)
     {
 
-        var statusText = status switch {
+        var statusText = prompt ?? (status switch {
             LockScreenStatus.Authenticating => "Checking…",
             LockScreenStatus.Denied => "Authentication failed",
             LockScreenStatus.Error => "Authentication unavailable",
             _ => "Enter your password to unlock",
-        };
+        });
 
         var statusColor = status is LockScreenStatus.Denied or LockScreenStatus.Error
             ? ThemeManager.Current.Critical
@@ -76,11 +82,14 @@ public sealed class LockScreenView()
                     },
                     Children =
                     [
-                        new TextNode(Environment.UserName, ThemeManager.Current.Text.HeaderSize, ThemeManager.Current.Text.MutedColor),
-                        PasswordFieldView.Build(passwordLength, status is LockScreenStatus.Denied or LockScreenStatus.Error),
-                        new TextNode(statusText, color: statusColor),
+                        new TextNode(account ?? Environment.UserName, ThemeManager.Current.Text.HeaderSize, ThemeManager.Current.Text.MutedColor),
+                        .. (accountPicker is null ? Array.Empty<Node>() : [accountPicker]),
+                        .. (showField ? [PasswordFieldView.Build(passwordLength,
+                            status is LockScreenStatus.Denied or LockScreenStatus.Error, visibleInput, fieldPlaceholder)] : Array.Empty<Node>()),
+                        new TextNode(statusText, color: statusColor, maxWidth: 360, wrapping: TextWrapping.Wrap),
                     ],
-                }            ]
+                }
+            ]
         };
 
         return new LockScreenRootNode(width, height, background, panel, ThemeManager.Current.Panel with {
@@ -101,13 +110,14 @@ public sealed class LockScreenView()
         public override void Draw(IRenderApi renderer, int x, int y)
         {
             var bounds = new Rect(x, y, Width, Height);
-            if (background is null)
+            renderer.FillRect(bounds, fallback);
+            if (background is not null)
             {
-                renderer.FillRect(bounds, fallback);
-            }
-            else
-            {
-                renderer.DrawImage(background, bounds, Color.White);
+                var scale = Math.Max(Width / (float)background.Width, Height / (float)background.Height);
+                var imageWidth = background.Width * scale;
+                var imageHeight = background.Height * scale;
+                var cover = new Rect(x + (Width - imageWidth) / 2, y + (Height - imageHeight) / 2, imageWidth, imageHeight);
+                renderer.DrawImage(background, cover, Color.White);
             }
 
             renderer.FillRect(bounds, Color.Black with {

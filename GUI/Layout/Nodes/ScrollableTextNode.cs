@@ -152,8 +152,7 @@ public sealed class ScrollableTextNode : Node, IWidthBoundNode, IHeightBoundNode
 
         var scrollbar = new ScrollbarNode(contentHeight, _firstVisibleLine, lines.Count,
             visibleLines, theme.Panel, theme.Text.MutedColor,
-            first => _firstVisibleLine = first, _scrollbarDrag, SCROLLBAR_WIDTH)
-        {
+            first => _firstVisibleLine = first, _scrollbarDrag, SCROLLBAR_WIDTH) {
             Opacity = inheritedOpacity,
         };
         scrollbar.Draw(renderer, trackX, trackY);

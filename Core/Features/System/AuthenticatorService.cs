@@ -53,8 +53,7 @@ public sealed class AuthenticatorService : IDisposable
                     var code = isTotp
                         ? new Totp(account.Secret, account.Period, ParseAlgorithm(account.Algorithm), account.Digits).ComputeTotp(now)
                         : "";
-                    return new AuthenticatorAccountSnapshot(account.Id, account.Issuer, account.Account, code, seconds, account.Type)
-                    {
+                    return new AuthenticatorAccountSnapshot(account.Id, account.Issuer, account.Account, code, seconds, account.Type) {
                         RemainingFraction = isTotp ? (seconds - now.Millisecond / 1000f) / account.Period : 0f,
                     };
                 }).ToArray());

@@ -64,12 +64,15 @@ internal sealed class Hyprctl : IHyprctl
     public Task<bool> ExitSessionAsync(CancellationToken cancellationToken = default) =>
         DispatchAsync("hl.dsp.exit()", "exit the Hyprland session", cancellationToken);
 
+    public HyprlandShortcut[] GetShortcuts() => _bindings.GetShortcuts();
+
     public Task<bool> Bind(
         string keys,
+        string description,
         Action callback,
         HyprlandBindOptions options = default,
         CancellationToken cancellationToken = default) =>
-        _bindings.BindAsync(keys, callback, options, cancellationToken);
+        _bindings.BindAsync(keys, description, callback, options, cancellationToken);
 
     public void Dispose() => _bindings.Dispose();
 

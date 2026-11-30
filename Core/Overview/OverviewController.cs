@@ -715,7 +715,7 @@ public sealed class OverviewController : IDisposable
     {
         try
         {
-            if (!await _hyprctl.Bind("SUPER + SUPER_L", RequestToggle, new HyprlandBindOptions(Release: true), token))
+            if (!await _hyprctl.Bind("SUPER + SUPER_L", "Toggle workspace overview", RequestToggle, new HyprlandBindOptions(Release: true), token))
             {
                 AppLogger.Warning("Overview", "Could not bind Super release");
             }

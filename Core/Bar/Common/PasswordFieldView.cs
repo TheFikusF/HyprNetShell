@@ -9,10 +9,10 @@ internal static class PasswordFieldView
 {
     private const int MAX_VISIBLE_MASK_LENGTH = 64;
 
-    internal static BoxNode Build(int passwordLength, bool hasError = false)
+    internal static BoxNode Build(int passwordLength, bool hasError = false, string? visibleInput = null, string placeholder = "Password")
     {
         var theme = ThemeManager.Current;
-        var bullets = new string('•', Math.Clamp(passwordLength, 0, MAX_VISIBLE_MASK_LENGTH));
+        var value = visibleInput ?? new string('•', Math.Clamp(passwordLength, 0, MAX_VISIBLE_MASK_LENGTH));
         return new BoxNode(360, 52) {
             HorizontalAlignment = ItemsAlignment.Center,
             VerticalAlignment = ItemsAlignment.Center,
@@ -25,9 +25,9 @@ internal static class PasswordFieldView
             Children =
             [
                 new TextNode(
-                    bullets.Length == 0 ? "Password" : bullets,
+                    value.Length == 0 ? placeholder : value,
                     20,
-                    bullets.Length == 0 ? theme.Text.MutedColor : theme.Text)
+                    value.Length == 0 ? theme.Text.MutedColor : theme.Text, maxWidth: 336)
             ],
         };
     }

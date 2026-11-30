@@ -103,7 +103,7 @@ public sealed class HyprLayer : IDisposable
         }
         public string TextInput { get; internal set; } = "";
 
-        internal int UpdateInput(IntPtr layer, byte[] textBuffer, Span<char> sensitiveText)
+        internal int UpdateInput(IntPtr layer, byte[] textBuffer, Span<char> sensitiveText, bool discardText = false)
         {
             var hasPointer = NativeMethods.hypr_layer_pointer_inside(layer, Id) != 0;
             var pointerDown = hasPointer && NativeMethods.hypr_layer_pointer_button(layer, Id) != 0;
@@ -128,7 +128,7 @@ public sealed class HyprLayer : IDisposable
             try
             {
                 var textLength = NativeMethods.hypr_layer_take_text(layer, Id, textBuffer, textBuffer.Length);
-                if (textLength <= 0)
+                if (textLength <= 0 || discardText)
                 {
                     return 0;
                 }
@@ -159,7 +159,7 @@ public sealed class HyprLayer : IDisposable
         _sensitiveTextLength = 0;
     }
 
-    internal bool Update(ulong? sensitiveOwnerId)
+    internal bool Update(ulong? sensitiveOwnerId, bool discardOtherText = false)
     {
         ClearSensitiveTextInput();
         _frameStartTimestamp = Stopwatch.GetTimestamp();
@@ -186,7 +186,7 @@ public sealed class HyprLayer : IDisposable
             }
             else
             {
-                output.UpdateInput(_layer, _keyboardTextBytes, Span<char>.Empty);
+                output.UpdateInput(_layer, _keyboardTextBytes, Span<char>.Empty, discardOtherText);
             }
         }
 

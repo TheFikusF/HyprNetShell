@@ -33,9 +33,9 @@ internal sealed class ScreenshotService : IDisposable
     {
         try
         {
-            await BindAsync("Print", ScreenshotMode.Area, cancellationToken);
-            await BindAsync("CTRL + Print", ScreenshotMode.Full, cancellationToken);
-            await BindAsync("SHIFT + Print", ScreenshotMode.Ocr, cancellationToken);
+            await BindAsync("Print", "Capture a screen area", ScreenshotMode.Area, cancellationToken);
+            await BindAsync("CTRL + Print", "Capture the full screen", ScreenshotMode.Full, cancellationToken);
+            await BindAsync("SHIFT + Print", "Copy text from a screen area (OCR)", ScreenshotMode.Ocr, cancellationToken);
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -47,9 +47,9 @@ internal sealed class ScreenshotService : IDisposable
         }
     }
 
-    private async Task BindAsync(string keys, ScreenshotMode mode, CancellationToken cancellationToken)
+    private async Task BindAsync(string keys, string description, ScreenshotMode mode, CancellationToken cancellationToken)
     {
-        if (!await _hyprctl.Bind(keys, () => _requests.Enqueue(mode), cancellationToken: cancellationToken))
+        if (!await _hyprctl.Bind(keys, description, () => _requests.Enqueue(mode), cancellationToken: cancellationToken))
         {
             AppLogger.Warning("Screenshots", $"Could not bind {keys}");
         }

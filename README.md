@@ -16,6 +16,24 @@ On `BAT0`, the charge-limit slider tries a normal sysfs write first. If permissi
 
 Selecting **Drives** in **System Info** runs one SMART check using `smartctl` (from `smartmontools`). If device access is denied, the same authentication popup asks for the root password and runs a fixed read-only query through `/usr/bin/su`. The password is not cached for SMART, and the widget does not poll or prompt in the background. Select **Disks**, then **Drives** again to refresh. Linux read/write counters are available even if SMART cannot be read.
 
+## greetd login screen
+
+Set HyprNetShell as greetd’s **default** session in `/etc/greetd/config.toml` (keep your existing `[terminal]` settings):
+
+```toml
+[default_session]
+command = "/usr/bin/hyprnetshell --greeter"
+user = "greeter"
+```
+
+Use the actual installed executable path and your distribution’s unprivileged greeter account. The account needs a working greetd-managed seat/VT and access to the graphics device through the system’s seat backend. `Hyprland` with Lua configuration support, `dbus-run-session`, and `start-hyprland` must be installed and available on the appropriate session `PATH`.
+
+`--greeter` launches a dedicated compositor via `start-hyprland -- --config` with an isolated configuration, then uses the lock-screen UI to show greetd’s prompts over `GREETD_SOCK`. Choose an account with ↑/↓ or the mouse, then press Enter. Enter also submits PAM responses and acknowledges notices; Escape cancels an authentication attempt. On success the greeter stops its compositor and exits, and greetd starts `dbus-run-session start-hyprland` as the authenticated user with their usual Hyprland configuration. Greeter authentication uses greetd’s PAM stack, not the PAM policy for `--lock`.
+
+The picker lists accounts returned by `getent passwd` in the system’s `UID_MIN`–`UID_MAX` range from `/etc/login.defs` (defaults: 1000–60000). It excludes root, nobody, the greeter account, and accounts with non-login shells such as `nologin` or `false`. It preselects the last account that successfully signed in **through this greeter**, stored in `$XDG_STATE_HOME/hyprnetshell/greeter-last-account` (defaults to `~/.local/state` under the greeter’s own home). Give the greeter account a writable state directory if its home is not writable.
+
+By default the greeter blurs Hyprland’s bundled `/usr/share/hypr/wall0.png`. To use another wallpaper, set `HYPRNETSHELL_GREETER_WALLPAPER` to an absolute image path readable by the greeter account, for example `command = "env HYPRNETSHELL_GREETER_WALLPAPER=/etc/greetd/wallpaper.jpg /usr/bin/hyprnetshell --greeter"`. The image fills each display without stretching. If the wallpaper cannot be loaded, the greeter falls back to a solid background.
+
 ## Build and run
 
 You need:

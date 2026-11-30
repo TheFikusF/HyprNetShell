@@ -294,7 +294,7 @@ public sealed class DialogService : IDisposable
         17 => DialogKey.PhysicalW,
         19 => DialogKey.PhysicalR,
         25 => DialogKey.PhysicalP,
-        28 => DialogKey.Enter,
+        28 or 96 => DialogKey.Enter,
         30 => DialogKey.PhysicalA,
         31 => DialogKey.PhysicalS,
         32 => DialogKey.PhysicalD,

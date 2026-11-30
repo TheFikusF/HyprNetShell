@@ -6,6 +6,15 @@ namespace HyprNetShell.Core.Features.Hyprland;
 
 internal sealed class HyprlandBindingManager : IDisposable
 {
+    private sealed class Binding(HyprlandShortcut shortcut, Action callback)
+    {
+        public string Keys => Shortcut.Keys;
+        public HyprlandShortcut Shortcut { get; } = shortcut;
+        public Action Callback { get; } = callback;
+        public bool IsInstalled { get; set; }
+        public CancellationTokenRegistration CancellationRegistration { get; set; }
+    }
+
     private static readonly TimeSpan DisposeTimeout = TimeSpan.FromSeconds(2);
 
     private readonly Func<string, string, HyprlandBindOptions, CancellationToken, Task<bool>> _bindCommand;
@@ -31,8 +40,18 @@ internal sealed class HyprlandBindingManager : IDisposable
             $"hyprnetshell-{Environment.ProcessId}-{Guid.NewGuid():N}.sock");
     }
 
+    public HyprlandShortcut[] GetShortcuts()
+    {
+        lock (_bindingsLock)
+        {
+            return _bindings.Values.Where(binding => binding.IsInstalled)
+                .Select(binding => binding.Shortcut).ToArray();
+        }
+    }
+
     public async Task<bool> BindAsync(
         string keys,
+        string description,
         Action callback,
         HyprlandBindOptions options,
         CancellationToken cancellationToken)
@@ -45,7 +64,7 @@ internal sealed class HyprlandBindingManager : IDisposable
         await EnsureStartedAsync(cancellationToken);
 
         var id = Guid.NewGuid().ToString("N");
-        var binding = new Binding(keys, callback);
+        var binding = new Binding(new HyprlandShortcut(keys, description, options.Release), callback);
         lock (_bindingsLock)
         {
             if (_bindings.Values.Any(existing => string.Equals(existing.Keys, keys, StringComparison.Ordinal)))
@@ -67,6 +86,11 @@ internal sealed class HyprlandBindingManager : IDisposable
         var command = $"printf '{id}\\n' | socat - UNIX-CONNECT:{ShellQuote(_socketPath)}";
         if (await _bindCommand(keys, command, options, cancellationToken))
         {
+            lock (_bindingsLock)
+            {
+                binding.IsInstalled = true;
+            }
+
             return true;
         }
 
@@ -245,13 +269,5 @@ internal sealed class HyprlandBindingManager : IDisposable
     private static string ShellQuote(string value) =>
         $"'{value.Replace("'", "'\\''", StringComparison.Ordinal)}'";
 
-    private sealed class Binding(string keys, Action callback)
-    {
-        public string Keys { get; } = keys;
-        public Action Callback { get; } = callback;
-        public CancellationTokenRegistration CancellationRegistration
-        {
-            get; set;
-        }
-    }
+
 }

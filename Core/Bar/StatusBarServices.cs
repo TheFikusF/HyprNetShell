@@ -172,6 +172,7 @@ public sealed class StatusBarServices : IDisposable
             Dialogs,
             Hyprctl);
 
+        Dialogs.Register(new ShortcutHelpDialog(Hyprctl, Dialogs.Close));
         Dialogs.Register(new SettingsDialog(
             this,
             CompositeWindowConfiguration,

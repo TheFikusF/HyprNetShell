@@ -70,6 +70,7 @@ internal sealed class KeyStateService : IDisposable
     {
         await _hyprctl.Bind(
             SUPER_DOWN_BIND,
+            "Track Super press",
             () =>
             {
                 SetHeld(true);
@@ -80,6 +81,7 @@ internal sealed class KeyStateService : IDisposable
 
         await _hyprctl.Bind(
             SUPER_UP_BIND,
+            "Track Super release",
             () => SetHeld(false),
             new HyprlandBindOptions(Release: true, Transparent: true),
             cancellationToken);
