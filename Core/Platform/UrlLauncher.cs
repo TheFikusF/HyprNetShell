@@ -14,6 +14,7 @@ internal sealed class UrlLauncher(
     private static readonly TimeSpan FocusPollInterval = TimeSpan.FromMilliseconds(75);
 
     private readonly CancellationTokenSource _lifetime = new();
+    private static int _invalidHostWarningLogged;
     private bool _disposed;
 
     internal static bool IsWebsite(Uri uri) => uri.Scheme is "http" or "https";
@@ -32,7 +33,12 @@ internal sealed class UrlLauncher(
             Uri.TryCreate($"https://{text}", UriKind.Absolute, out var website) &&
             website.HostNameType == UriHostNameType.Dns && website.UserInfo.Length == 0)
         {
-            var host = website.IdnHost.TrimEnd('.');
+            if (!TryGetIdnHost(website, out var idnHost))
+            {
+                return false;
+            }
+
+            var host = idnHost.TrimEnd('.');
             var dot = host.LastIndexOf('.');
             if (dot >= 0)
             {
@@ -48,13 +54,34 @@ internal sealed class UrlLauncher(
 
         if (!Uri.TryCreate(text, UriKind.Absolute, out var link) || link.IsFile ||
             link.Scheme is "javascript" or "data" or "about" ||
-            (IsWebsite(link) && link.Host.Length == 0) || text.EndsWith(':'))
+            (IsWebsite(link) && (!TryGetIdnHost(link, out var explicitHost) || explicitHost.Length == 0)) || text.EndsWith(':'))
         {
             return false;
         }
 
         uri = link;
         return true;
+    }
+
+    private static bool TryGetIdnHost(Uri uri, [NotNullWhen(true)] out string? host)
+    {
+        try
+        {
+            // Uri.TryCreate can succeed before the host is normalized to IDN form.
+            host = uri.IdnHost;
+            return true;
+        }
+        catch (UriFormatException)
+        {
+            // Notification rendering can retry the same text every frame.
+            if (Interlocked.Exchange(ref _invalidHostWarningLogged, 1) == 0)
+            {
+                AppLogger.Warning("UrlLauncher", "Ignored a link whose host could not be normalized as an internationalized domain name.");
+            }
+
+            host = null;
+            return false;
+        }
     }
 
     internal async Task TryOpenLinkAsync(string url, bool privateWindow, Func<bool> isSearchActive)
