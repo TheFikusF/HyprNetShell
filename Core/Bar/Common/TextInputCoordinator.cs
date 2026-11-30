@@ -90,7 +90,7 @@ internal sealed class TextInputCoordinator(ClipboardHistoryService clipboard)
         _activeInput = input;
     }
 
-    internal BoxNode Build(Input input, bool masked = false)
+    internal BoxNode Build(Input input, bool masked = false, Node? rightWidget = null)
     {
         var active = ReferenceEquals(_activeInput, input);
         var hasLabel = input.Label.Length > 0;
@@ -101,9 +101,29 @@ internal sealed class TextInputCoordinator(ClipboardHistoryService clipboard)
             : active ? value + caret : value;
         var inputColor = active || input.Value.Length > 0 ? ThemeManager.Current.Text : ThemeManager.Current.Text.MutedColor;
         var background = active && !input.AlwaysActive ? ThemeManager.Current.Active : ThemeManager.Current.Panel;
-        if (hasLabel)
+        var text = new TextNode(displayedValue, input.TextSize ?? (hasLabel ? ThemeManager.Current.Text.Size : 16), inputColor) {
+            Flex = rightWidget is null ? 0 : 1,
+        };
+
+        if (rightWidget is not null)
         {
-            return new BoxNode {
+            rightWidget = new BoxNode {
+                HorizontalAlignment = ItemsAlignment.Stretch,
+                VerticalAlignment = ItemsAlignment.Center,
+                Style = Style.Spacer,
+                Children = [
+                    new BoxNode() {
+                        Flex = 1,
+                        Children = [text]
+                    },
+                    rightWidget
+                ],
+            };
+        }
+
+        var body = rightWidget ?? text;
+        return hasLabel
+            ? new BoxNode {
                 Direction = Direction.Vertical,
                 HorizontalAlignment = ItemsAlignment.Stretch,
                 VerticalAlignment = ItemsAlignment.Start,
@@ -117,22 +137,20 @@ internal sealed class TextInputCoordinator(ClipboardHistoryService clipboard)
                 Children =
                 [
                     new TextNode(input.Label, ThemeManager.Current.Text.SmallSize, active ? ThemeManager.Current.Text : ThemeManager.Current.Text.MutedColor),
-                    new TextNode(displayedValue, input.TextSize ?? ThemeManager.Current.Text.Size, inputColor),
+                    body,
                 ],
+            }
+            : new BoxNode(height: 46) {
+                HorizontalAlignment = ItemsAlignment.Stretch,
+                VerticalAlignment = ItemsAlignment.Center,
+                OnClick = () => _activeInput = input,
+                Style = ModulesCommon.ModuleStyle(background) with {
+                    Padding = new Insets(ThemeManager.Current.Text.Size, 8),
+                    BorderRadius = 8,
+                    BorderWidth = active && !input.AlwaysActive ? ThemeManager.Current.Border.Width : 0,
+                },
+                Children = [body],
             };
-        }
-
-        return new BoxNode(height: 46) {
-            HorizontalAlignment = ItemsAlignment.Stretch,
-            VerticalAlignment = ItemsAlignment.Center,
-            OnClick = () => _activeInput = input,
-            Style = ModulesCommon.ModuleStyle(background) with {
-                Padding = new Insets(ThemeManager.Current.Text.Size, 8),
-                BorderRadius = 8,
-                BorderWidth = active && !input.AlwaysActive ? ThemeManager.Current.Border.Width : 0,
-            },
-            Children = [new TextNode(displayedValue, input.TextSize ?? 16, inputColor)],
-        };
     }
 
     internal bool HandleKey(DialogKey key)

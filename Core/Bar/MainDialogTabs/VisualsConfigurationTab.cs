@@ -1,5 +1,6 @@
 using HyprNetShell.Core.Assets;
 using HyprNetShell.Core.Bar.Common;
+using HyprNetShell.Core.Bar.Dialogs.Portals;
 using HyprNetShell.Core.Configuration;
 using HyprNetShell.GUI;
 using HyprNetShell.GUI.Helpers;
@@ -16,24 +17,23 @@ internal sealed class VisualsConfigurationTab : IMainDialogTab
     private readonly Ref<float> _overviewSwitchAnimation = new(
         AppConfigurationStore.Shared.Snapshot.Visuals?.CrystalOverview != false ? 1 : 0);
 
-    private readonly TextInputCoordinator _textInputs;
-    private readonly TextInputCoordinator.Input _picturePath;
+    private readonly PathInput _picturePath;
     private string? _pictureError;
 
     public string Id => "visuals";
     public string Title => "Visuals";
-    public SvgAsset Icon => Icons.Settings;
+    public SvgAsset Icon => Icons.PencilSparkles;
 
-    public VisualsConfigurationTab(TextInputCoordinator textInputs)
+    public VisualsConfigurationTab(TextInputCoordinator textInputs, FileChooserPopup fileChooser)
     {
-        _textInputs = textInputs;
-        _picturePath = textInputs.Create("Profile picture path", "", "/path/to/picture.png", 4096, pasteReplacesValue: true);
-        textInputs.Configure(_picturePath, valueChanged: _ => _pictureError = null, submit: SavePicture);
+        var input = textInputs.Create("Profile picture path", "", "/path/to/picture.png", 4096, pasteReplacesValue: true);
+        _picturePath = new PathInput(textInputs, fileChooser, input);
+        textInputs.Configure(input, valueChanged: _ => _pictureError = null, submit: SavePicture);
     }
 
     public void Activate()
     {
-        _textInputs.SetValue(_picturePath, _configuration.Snapshot.Visuals?.ProfilePicturePath ?? "");
+        _picturePath.SetValue(_configuration.Snapshot.Visuals?.ProfilePicturePath ?? "");
         _pictureError = null;
     }
 
@@ -78,7 +78,7 @@ internal sealed class VisualsConfigurationTab : IMainDialogTab
                 ],
             },
             MainDialogTabUi.BuildSectionHeader("Power menu profile", "Enter to save · leave blank to reset"),
-            _textInputs.Build(_picturePath),
+            _picturePath.Build(),
             ..(_pictureError is { } error ? new Node[] { new TextNode(error, color: Color.Orange) } : []),
         ],
     };
@@ -102,7 +102,7 @@ internal sealed class VisualsConfigurationTab : IMainDialogTab
             configuration.Visuals ??= new VisualsConfiguration();
             configuration.Visuals.ProfilePicturePath = path;
         });
-        _textInputs.SetValue(_picturePath, path);
+        _picturePath.SetValue(path);
         _pictureError = null;
         return true;
     }

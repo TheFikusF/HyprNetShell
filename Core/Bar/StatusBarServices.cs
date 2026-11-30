@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using HyprNetShell.Core.Bar.Common;
 using HyprNetShell.Core.Bar.Dialogs;
+using HyprNetShell.Core.Bar.Dialogs.Portals;
 using HyprNetShell.Core.Bar.MainDialogTabs;
 using HyprNetShell.Core.Configuration;
 using HyprNetShell.Core.Features.Hyprland;
@@ -104,6 +105,8 @@ public sealed class StatusBarServices : IDisposable
     internal ChatGptUsageService ChatGptUsage { get; }
 
     public DialogService Dialogs { get; }
+    public FileChooserPopup FileChooser { get; }
+    public AppChooserPopup AppChooser { get; }
 
     public string? FocusedMonitorName => Hyprland.Snapshot.MonitorWorkspaces
         .FirstOrDefault(monitor => monitor.Current)?.Name;
@@ -124,6 +127,8 @@ public sealed class StatusBarServices : IDisposable
         Dialogs = new DialogService();
         UrlLauncher = new UrlLauncher(Hyprland, Hyprctl, Dialogs.RequestClose);
         ClipboardHistory = new ClipboardHistoryService(History, copySensitive);
+        FileChooser = new FileChooserPopup(Dialogs, ClipboardHistory);
+        AppChooser = new AppChooserPopup(Dialogs, ClipboardHistory);
         Notifications = new NotificationService(Hyprland, Hyprctl, History, ClipboardHistory);
         ClipboardHistory.Copied += ShowClipboardNotification;
         Screenshots = new ScreenshotService(Hyprctl);
@@ -213,6 +218,36 @@ public sealed class StatusBarServices : IDisposable
     public bool TryTakeLockScreenRequest() => Interlocked.Exchange(ref _lockScreenRequested, 0) != 0;
 
     public bool TryTakeScreenshotRequest(out ScreenshotMode mode) => Screenshots.TryTakeRequest(out mode);
+
+    public async Task<bool> SetPortalWallpaperAsync(string path, CancellationToken cancellationToken)
+    {
+        var runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")!;
+        var copy = Path.Combine(runtime, "hyprnetshell", $"wallpaper-{Guid.NewGuid():N}");
+        var applied = false;
+        try
+        {
+            await using (var source = File.OpenRead(path))
+            await using (var destination = new FileStream(copy, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+            }))
+            {
+                await source.CopyToAsync(destination, cancellationToken);
+            }
+
+            applied = await Wallpapers.SetWallpaperAsync(copy, cancellationToken);
+            return applied;
+        }
+        finally
+        {
+            if (!applied)
+            {
+                File.Delete(copy);
+            }
+        }
+    }
 
     public void ShowShellNotification(
         string title,

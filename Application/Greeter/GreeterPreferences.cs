@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using HyprNetShell.Core.Logging;
 using HyprNetShell.Rendering;
 
@@ -32,14 +33,7 @@ internal static class GreeterPreferences
         {
             var path = GetLastAccountPath();
             var directory = Path.GetDirectoryName(path)!;
-            if (OperatingSystem.IsLinux())
-            {
-                Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            }
-            else
-            {
-                Directory.CreateDirectory(directory);
-            }
+            Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             temporaryPath = Path.Combine(directory, $"last-account-{Guid.NewGuid():N}.tmp");
             File.WriteAllText(temporaryPath, account + "\n");
             File.Move(temporaryPath, path, overwrite: true);

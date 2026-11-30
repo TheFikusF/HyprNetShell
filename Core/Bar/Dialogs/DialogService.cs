@@ -30,7 +30,8 @@ internal enum DialogKey
     Space,
 }
 
-internal readonly record struct DialogInput(DialogKey Key, string Text, float ScrollDelta, bool ControlPressed);
+internal readonly record struct DialogInput(DialogKey Key, string Text, float ScrollDelta, bool ControlPressed,
+    bool ShiftPressed = false);
 
 internal enum DialogInputResult
 {
@@ -43,6 +44,11 @@ internal interface IDialogWindow : IDrawableModule
     void OnOpened();
     void OnClosed();
     DialogInputResult HandleInput(DialogInput input);
+}
+
+internal interface ITransientDialogWindow : IDialogWindow
+{
+    bool IsCompleted { get; }
 }
 
 public sealed class DialogService : IDisposable
@@ -60,6 +66,7 @@ public sealed class DialogService : IDisposable
         }
     }
 
+    private sealed record ChildWindow(WindowState State, Action Completed);
     private sealed record OpenWindowRequest(Type WindowType);
     private sealed record OpenCompositeRequest(IReadOnlyList<IMainDialogTab> Tabs);
     private sealed record CloseWindowRequest;
@@ -67,11 +74,14 @@ public sealed class DialogService : IDisposable
 
     private readonly Dictionary<Type, WindowState> _windows = [];
     private readonly ConcurrentQueue<PendingDialogRequest> _pendingRequests = new();
+    private readonly Queue<ITransientDialogWindow> _transientRequests = new();
+    private readonly object _transientGate = new();
     private WindowState? _activeWindow;
     private WindowState? _priorityWindow;
+    private ChildWindow? _childWindow;
     private bool _disposed;
 
-    private WindowState? DisplayedWindow => _priorityWindow ?? _activeWindow;
+    private WindowState? DisplayedWindow => _priorityWindow ?? _childWindow?.State ?? _activeWindow;
     public bool IsOpen => DisplayedWindow?.IsOpen == true;
     public bool IsVisible => DisplayedWindow is { } state && (state.IsOpen || state.Opacity > 0.1f);
 
@@ -172,9 +182,36 @@ public sealed class DialogService : IDisposable
         _pendingRequests.Enqueue(new CloseWindowRequest());
     }
 
+    internal void RequestTransient(ITransientDialogWindow window)
+    {
+        lock (_transientGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _transientRequests.Enqueue(window);
+        }
+    }
+
+    internal void OpenChild(ITransientDialogWindow window, Action completed)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_priorityWindow is not null || _childWindow is not null ||
+            _activeWindow is not { IsOpen: true, Window: not ITransientDialogWindow })
+        {
+            return;
+        }
+
+        _childWindow = new ChildWindow(new WindowState(window) { IsOpen = true }, completed);
+        window.OnOpened();
+    }
+
     public void ProcessPendingRequests()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_priorityWindow is null && DisplayedWindow is { IsOpen: true, Window: ITransientDialogWindow { IsCompleted: true } })
+        {
+            Close();
+        }
+
         while (_priorityWindow is null && _pendingRequests.TryDequeue(out var request))
         {
             switch (request)
@@ -192,11 +229,35 @@ public sealed class DialogService : IDisposable
                     break;
             }
         }
+
+        if (_priorityWindow is not null || _childWindow is not null ||
+            _activeWindow is { IsOpen: true, Window: ITransientDialogWindow })
+        {
+            return;
+        }
+
+        lock (_transientGate)
+        {
+            while (_transientRequests.TryDequeue(out var window))
+            {
+                if (!window.IsCompleted)
+                {
+                    OpenState(new WindowState(window));
+                    break;
+                }
+            }
+        }
     }
 
     public void Close()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_childWindow is { } child)
+        {
+            DismissChild();
+            child.Completed();
+            return;
+        }
         if (_activeWindow is not { IsOpen: true } state)
         {
             return;
@@ -206,7 +267,8 @@ public sealed class DialogService : IDisposable
         state.Window.OnClosed();
     }
 
-    public void HandleInput(int pressedKey, string textInput, float scrollDelta, bool controlPressed)
+    public void HandleInput(int pressedKey, string textInput, float scrollDelta, bool controlPressed,
+            bool shiftPressed = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (DisplayedWindow is not { IsOpen: true } state)
@@ -214,7 +276,8 @@ public sealed class DialogService : IDisposable
             return;
         }
 
-        var input = new DialogInput(ToDialogKey(pressedKey, textInput), textInput, scrollDelta, controlPressed);
+        var input = new DialogInput(ToDialogKey(pressedKey, textInput), textInput, scrollDelta, controlPressed,
+                    shiftPressed);
         if (state.Window.HandleInput(input) == DialogInputResult.Close && _priorityWindow is null)
         {
             Close();
@@ -240,8 +303,18 @@ public sealed class DialogService : IDisposable
         return content;
     }
 
+    private void DismissChild()
+    {
+        if (_childWindow is { } child)
+        {
+            _childWindow = null;
+            child.State.Window.OnClosed();
+        }
+    }
+
     private void OpenState(WindowState next, bool restart = false)
     {
+        DismissChild();
         if (ReferenceEquals(_activeWindow, next) && next.IsOpen)
         {
             if (restart)
@@ -315,7 +388,21 @@ public sealed class DialogService : IDisposable
             return;
         }
 
-        _disposed = true;
+        lock (_transientGate)
+        {
+            _disposed = true;
+            while (_transientRequests.TryDequeue(out var window))
+            {
+                window.OnClosed();
+            }
+        }
+
+        DismissChild();
+        if (_activeWindow is { IsOpen: true, Window: ITransientDialogWindow transient })
+        {
+            transient.OnClosed();
+        }
+
         foreach (var state in _windows.Values)
         {
             if (state.Window is IDisposable disposable)

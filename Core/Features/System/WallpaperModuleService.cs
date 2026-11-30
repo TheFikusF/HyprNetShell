@@ -121,15 +121,19 @@ internal sealed class WallpaperModuleService : IDisposable
         }
     }
 
-    internal async Task SetWallpaperAsync(string path, CancellationToken cancellationToken = default)
+    internal async Task<bool> SetWallpaperAsync(string path, CancellationToken cancellationToken = default)
     {
-        if (await _backend.SetAsync(path, cancellationToken))
+        if (!await _backend.SetAsync(path, cancellationToken))
         {
-            lock (_stateLock)
-            {
-                _currentWallpaper = path;
-            }
+            return false;
         }
+
+        lock (_stateLock)
+        {
+            _currentWallpaper = path;
+        }
+
+        return true;
     }
 
     internal void SetWallpaperDirectory(string directory)

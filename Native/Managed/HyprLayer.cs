@@ -101,6 +101,7 @@ public sealed class HyprLayer : IDisposable
         {
             get; internal set;
         }
+        public bool ShiftPressed { get; internal set; }
         public string TextInput { get; internal set; } = "";
 
         internal int UpdateInput(IntPtr layer, byte[] textBuffer, Span<char> sensitiveText, bool discardText = false)
@@ -122,6 +123,7 @@ public sealed class HyprLayer : IDisposable
                 };
             PressedKey = NativeMethods.hypr_layer_take_key(layer, Id);
             ControlPressed = NativeMethods.hypr_layer_take_key_control(layer, Id) != 0;
+            ShiftPressed = NativeMethods.hypr_layer_take_key_shift(layer, Id) != 0;
 
             _lastPointerDown = pointerDown;
             TextInput = "";

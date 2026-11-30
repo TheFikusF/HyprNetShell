@@ -1,9 +1,13 @@
+using System.Collections.Concurrent;
 using System.Text;
+using HyprNetShell.Core.Features.Portals;
+using HyprNetShell.Core.Logging;
 using HyprNetShell.Core.Bar;
 using HyprNetShell.Core.Features.System;
 using HyprNetShell.Native.Managed;
 using HyprNetShell.Rendering;
 using HyprNetShell.Rendering.Primitives;
+using System.Runtime.Versioning;
 
 namespace HyprNetShell.Application.Screenshots;
 
@@ -28,6 +32,10 @@ internal sealed class ScreenshotController
     private readonly record struct CaptureRequest(ulong OutputId, CompletedCapture Capture);
     private readonly record struct SelectionRect(float X, float Y, float Width, float Height, int SurfaceWidth, int SurfaceHeight);
 
+    private sealed record PortalCapture(bool Interactive, CancellationToken Token, TaskCompletionSource<PortalResponse> Completion);
+
+    private readonly ConcurrentQueue<PortalCapture> _portalRequests = new();
+    private PortalCapture? _portalCapture;
     private Selection? _selection;
     private CaptureRequest? _pendingCapture;
 
@@ -38,8 +46,55 @@ internal sealed class ScreenshotController
 
     internal bool IsSelecting(ulong outputId) => _selection?.OutputId == outputId;
 
+    internal async Task<PortalResponse> CaptureForPortalAsync(bool interactive, CancellationToken cancellationToken)
+    {
+        var completion = new TaskCompletionSource<PortalResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _portalRequests.Enqueue(new PortalCapture(interactive, cancellationToken, completion));
+        return await completion.Task.WaitAsync(cancellationToken);
+    }
+
     internal void TakeRequests(StatusBarServices services, ulong? outputId)
     {
+        if (_portalCapture is { Token.IsCancellationRequested: true })
+        {
+            FinishPortal(PortalResponse.Cancelled);
+        }
+
+        if (_portalCapture is not null)
+        {
+            return;
+        }
+
+        if (_selection is null && _pendingCapture is null && !services.Dialogs.IsVisible)
+        {
+            while (_portalRequests.TryDequeue(out var request))
+            {
+                if (request.Token.IsCancellationRequested)
+                {
+                    continue;
+                }
+
+                if (outputId is not ulong target)
+                {
+                    AppLogger.Warning("Portal", "No output is available for screenshot capture");
+                    request.Completion.TrySetResult(PortalResponse.Failed);
+                    continue;
+                }
+
+                services.Overview.Close();
+                _portalCapture = request;
+                if (request.Interactive)
+                {
+                    _selection = new Selection(target, ScreenshotMode.Full);
+                }
+                else
+                {
+                    _pendingCapture = new CaptureRequest(target, new FullOutput());
+                }
+
+                return;
+            }
+        }
         while (services.TryTakeScreenshotRequest(out var mode))
         {
             services.Overview.Close();
@@ -72,6 +127,7 @@ internal sealed class ScreenshotController
         if (output.PressedKey == 1)
         {
             _selection = null;
+            FinishPortal(PortalResponse.Cancelled);
             return;
         }
 
@@ -106,6 +162,10 @@ internal sealed class ScreenshotController
                     ? new SelectedAreaOcr(rect)
                     : new SelectedArea(rect);
                 _pendingCapture = new CaptureRequest(selection.OutputId, capture);
+            }
+            else
+            {
+                FinishPortal(PortalResponse.Cancelled);
             }
 
             _selection = null;
@@ -188,6 +248,25 @@ internal sealed class ScreenshotController
             }
 
             var png = PngEncoder.EncodeBgra(image, x, y, width, height);
+            if (_portalCapture is { } portal)
+            {
+                portal.Token.ThrowIfCancellationRequested();
+                var directoryPath = Path.Combine(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")!, "hyprnetshell");
+                var portalPath = Path.Combine(directoryPath, $"screenshot-{Guid.NewGuid():N}.png");
+                using (var file = new FileStream(portalPath, new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.Write,
+                    UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                }))
+                {
+                    file.Write(png);
+                }
+
+                FinishPortal(new PortalResponse(0, [new Uri(portalPath).AbsoluteUri]));
+                return;
+            }
+
             var directory = GetScreenshotDirectory();
             Directory.CreateDirectory(directory);
             var path = Path.Combine(directory, $"Screenshot_{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}.png");
@@ -200,10 +279,43 @@ internal sealed class ScreenshotController
                 image: new EncodedImageData("image/png", png),
                 showImageAsPreview: true);
         }
+        catch (OperationCanceledException) when (_portalCapture is { Token.IsCancellationRequested: true })
+        {
+            FinishPortal(PortalResponse.Cancelled);
+        }
         catch (Exception exception)
         {
+            if (_portalCapture is not null)
+            {
+                AppLogger.Warning("Portal", "Screenshot capture failed", exception);
+                FinishPortal(PortalResponse.Failed);
+                return;
+            }
+
             services.ShowShellNotification("Screenshot failed", exception.Message, "camera");
         }
+    }
+
+    internal void CancelPortalCapture()
+    {
+        FinishPortal(PortalResponse.Cancelled);
+        while (_portalRequests.TryDequeue(out var request))
+        {
+            request.Completion.TrySetResult(PortalResponse.Cancelled);
+        }
+    }
+
+    private void FinishPortal(PortalResponse response)
+    {
+        if (_portalCapture is not { } portal)
+        {
+            return;
+        }
+
+        _portalCapture = null;
+        _pendingCapture = null;
+        _selection = null;
+        portal.Completion.TrySetResult(response);
     }
 
     private static (int X, int Y, int Width, int Height) ResolveCrop(

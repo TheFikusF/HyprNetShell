@@ -122,6 +122,7 @@ extern "C"
     double hypr_layer_take_scroll(hypr_layer *layer, uint64_t id);
     int hypr_layer_take_key(hypr_layer *layer, uint64_t id);
     int hypr_layer_take_key_control(hypr_layer *layer, uint64_t id);
+    int hypr_layer_take_key_shift(hypr_layer *layer, uint64_t id);
     int hypr_layer_take_text(hypr_layer *layer, uint64_t id, char *buffer,
                              int buffer_size);
 

@@ -108,7 +108,7 @@ internal sealed class ApplicationLauncherTab(
     public Node Draw()
     {
         UpdateApplications();
-        return new BoxNode(new Style { Spacing = 8 }) {
+        return new BoxNode(Style.Spacer) {
             Direction = Direction.Vertical,
             HorizontalAlignment = ItemsAlignment.Stretch,
             Children =
@@ -125,7 +125,7 @@ internal sealed class ApplicationLauncherTab(
                     {
                         Direction = Direction.Vertical,
                         HorizontalAlignment = ItemsAlignment.Stretch,
-                        Style = new Style { Spacing = 8 },
+                        Style = Style.Spacer,
                         Children = _filteredApplications
                             .VisibleItems(_firstIndex)
                             .Select(item => BuildRow(item.Item, item.Index))
@@ -174,7 +174,7 @@ internal sealed class ApplicationLauncherTab(
 
         return new BoxNode {
             HorizontalAlignment = ItemsAlignment.Stretch,
-            Style = new Style { Spacing = 8 },
+            Style = Style.Spacer,
             Children =
             [
                 new BoxNode(height: 66)

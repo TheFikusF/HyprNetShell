@@ -66,7 +66,7 @@ internal sealed class WorldClocksSubtab : IClocksSubtab
     public Node Draw()
     {
         var selectedCount = _clocks.SelectedClocks.Count;
-        return new BoxNode(new Style { Spacing = 8 }) {
+        return new BoxNode(Style.Spacer) {
             Direction = Direction.Vertical,
             HorizontalAlignment = ItemsAlignment.Stretch,
             Children =

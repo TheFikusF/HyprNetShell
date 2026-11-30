@@ -168,7 +168,7 @@ internal sealed class WallpapersTab(
         var grid = new BoxNode {
             Direction = Direction.Vertical,
             HorizontalAlignment = ItemsAlignment.Stretch,
-            Style = new Style { Spacing = 8 },
+            Style = Style.Spacer,
             Children =
             [
                 ..Enumerable.Range(0, ROWS).Select(row => BuildRow(visible, row, firstIndex, selectedIndex)),
@@ -177,7 +177,7 @@ internal sealed class WallpapersTab(
         return new BoxNode {
             Direction = Direction.Vertical,
             HorizontalAlignment = ItemsAlignment.Stretch,
-            Style = new Style { Spacing = 8 },
+            Style = Style.Spacer,
             Children =
             [
                 MainDialogTabUi.BuildSectionHeader(
@@ -216,7 +216,7 @@ internal sealed class WallpapersTab(
         return new BoxNode {
             HorizontalAlignment = ItemsAlignment.Start,
             VerticalAlignment = ItemsAlignment.Center,
-            Style = new Style { Spacing = 8 },
+            Style = Style.Spacer,
             Children = tiles,
         };
     }

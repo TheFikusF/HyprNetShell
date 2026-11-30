@@ -114,7 +114,7 @@ internal sealed class OnlineAccountsConfigurationTab(OnlineAccountsService accou
                 {
                     Direction = Direction.Vertical,
                     HorizontalAlignment = ItemsAlignment.Stretch,
-                    Style = new Style { Spacing = 8 },
+                    Style = Style.Spacer,
                     Children =
                     [
                         button.Build(),

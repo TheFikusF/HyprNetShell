@@ -174,6 +174,9 @@ internal static partial class NativeMethods
     internal static partial int hypr_layer_take_key_control(IntPtr layer, ulong outputId);
 
     [LibraryImport(HYPR_LAYER_LIBRARY)]
+    internal static partial int hypr_layer_take_key_shift(IntPtr layer, ulong outputId);
+
+    [LibraryImport(HYPR_LAYER_LIBRARY)]
     internal static partial int hypr_layer_take_text(
         IntPtr layer,
         ulong outputId,

@@ -440,7 +440,7 @@ internal sealed class BatteryModule : IDrawableModule, IDisposable
                 : ThemeManager.Current.Text;
             yield return new BoxNode(Style.Spacer, ItemsAlignment.Spread, ItemsAlignment.Center)
             {
-                new BoxNode(new Style { Spacing = 8 }, verticalAlignment: ItemsAlignment.Center)
+                new BoxNode(Style.Spacer, verticalAlignment: ItemsAlignment.Center)
                 {
                     new ImageNode(DeviceIcon(device), color: ThemeManager.Current.Text),
                     new BoxNode

@@ -252,7 +252,7 @@ internal sealed class WifiTab : IMainDialogTab, IDisposable
         var content = new BoxNode {
             Direction = Direction.Vertical,
             HorizontalAlignment = ItemsAlignment.Stretch,
-            Style = new Style { Spacing = 8 },
+            Style = Style.Spacer,
             Children = networks
                 .VisibleItems(firstIndex, VISIBLE_NETWORK_COUNT)
                 .Select(item => BuildNetworkRow(item.Item, item.Index, busy))
@@ -357,7 +357,7 @@ internal sealed class WifiTab : IMainDialogTab, IDisposable
             new BoxNode
             {
                 HorizontalAlignment = ItemsAlignment.End,
-                Style = new Style { Spacing = 8 },
+                Style = Style.Spacer,
                 Children =
                 [
                     ActionButton.Build(_buttonStates, "password-cancel", "Cancel", CancelPassword, isEnabled: !busy, style: MainDialogTabUi.ButtonStyle),

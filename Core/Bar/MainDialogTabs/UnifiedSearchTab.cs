@@ -190,7 +190,7 @@ internal sealed class UnifiedSearchTab(
         return new BoxNode {
             Direction = Direction.Vertical,
             HorizontalAlignment = ItemsAlignment.Stretch,
-            Style = new Style { Spacing = 8 },
+            Style = Style.Spacer,
             Children =
             [
                 MainDialogTabUi.BuildSectionHeader(
@@ -204,7 +204,7 @@ internal sealed class UnifiedSearchTab(
                     {
                         Direction = Direction.Vertical,
                         HorizontalAlignment = ItemsAlignment.Stretch,
-                        Style = new Style { Spacing = 8 },
+                        Style = Style.Spacer,
                         Children = _results
                             .VisibleItems(_firstIndex)
                             .Select(item => BuildRow(item.Item, item.Index))

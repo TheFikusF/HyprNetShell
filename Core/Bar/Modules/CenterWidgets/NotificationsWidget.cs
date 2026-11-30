@@ -85,7 +85,7 @@ internal sealed class NotificationsWidget(NotificationService service)
         HorizontalAlignment = ItemsAlignment.Spread,
         VerticalAlignment = ItemsAlignment.Center,
         OnClick = service.ToggleDoNotDisturb,
-        Style = new Style { Spacing = 8 },
+        Style = Style.Spacer,
         Children =
         [
             new ImageNode(enabled ? Icons.BellOff : Icons.Bell, 18, 18, ThemeManager.Current.Text),

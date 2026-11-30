@@ -8,6 +8,15 @@ Features include workspaces, system and media controls, notifications, a system 
 
 This is a work in progress, not a polished drop-in desktop. Hyprland is the intended environment; other layer-shell compositors may support the bar, but Hyprland-specific features will not work there.
 
+## Install a published build
+
+```sh
+./build.sh publish
+sudo sh install.sh
+```
+
+The installer puts the `hyprnetshell` command in `/usr/local/bin` and installs the portal registrations and lock-screen PAM policy. See [portal setup](packaging/portal/README.md) for session configuration and [PAM policy](Native/pam/README.md) for compatible distributions.
+
 ## System authentication
 
 HyprNetShell registers a polkit agent for its login session and displays requests in its normal dialog UI. Stop and remove `hyprpolkitagent` (or any other polkit agent) from your Hyprland autostart before testing the built-in agent; polkit normally registers only one agent per session. NetworkManager still decides whether an operation needs authorization.
@@ -22,7 +31,7 @@ Set HyprNetShell as greetd’s **default** session in `/etc/greetd/config.toml` 
 
 ```toml
 [default_session]
-command = "/usr/bin/hyprnetshell --greeter"
+command = "/usr/local/bin/hyprnetshell --greeter"
 user = "greeter"
 ```
 
@@ -32,7 +41,7 @@ Use the actual installed executable path and your distribution’s unprivileged 
 
 The picker lists accounts returned by `getent passwd` in the system’s `UID_MIN`–`UID_MAX` range from `/etc/login.defs` (defaults: 1000–60000). It excludes root, nobody, the greeter account, and accounts with non-login shells such as `nologin` or `false`. It preselects the last account that successfully signed in **through this greeter**, stored in `$XDG_STATE_HOME/hyprnetshell/greeter-last-account` (defaults to `~/.local/state` under the greeter’s own home). Give the greeter account a writable state directory if its home is not writable.
 
-By default the greeter blurs Hyprland’s bundled `/usr/share/hypr/wall0.png`. To use another wallpaper, set `HYPRNETSHELL_GREETER_WALLPAPER` to an absolute image path readable by the greeter account, for example `command = "env HYPRNETSHELL_GREETER_WALLPAPER=/etc/greetd/wallpaper.jpg /usr/bin/hyprnetshell --greeter"`. The image fills each display without stretching. If the wallpaper cannot be loaded, the greeter falls back to a solid background.
+By default the greeter blurs Hyprland’s bundled `/usr/share/hypr/wall0.png`. To use another wallpaper, set `HYPRNETSHELL_GREETER_WALLPAPER` to an absolute image path readable by the greeter account, for example `command = "env HYPRNETSHELL_GREETER_WALLPAPER=/etc/greetd/wallpaper.jpg /usr/local/bin/hyprnetshell --greeter"`. The image fills each display without stretching. If the wallpaper cannot be loaded, the greeter falls back to a solid background.
 
 ## Build and run
 

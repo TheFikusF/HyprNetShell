@@ -4,6 +4,8 @@ using HyprNetShell.Application.LockScreen;
 using HyprNetShell.Application.Screenshots;
 using HyprNetShell.Core.Bar;
 using HyprNetShell.Core.Bar.Dialogs;
+using HyprNetShell.Core.Bar.Dialogs.Portals;
+using HyprNetShell.Core.Features.Portals;
 using HyprNetShell.Core.Logging;
 using HyprNetShell.GUI.Layout;
 using HyprNetShell.Rendering;
@@ -130,11 +132,61 @@ internal sealed class ShellLoop : IDisposable
 
     internal int Run()
     {
+        using var portal = StartPortalIpc();
         while (RunFrame())
         {
         }
 
         return _layer.ReturnCode;
+    }
+
+    private PortalIpc? StartPortalIpc()
+    {
+        try
+        {
+            return new PortalIpc(HandlePortalRequestAsync);
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Warning("Portal", "Could not start shell portal IPC", exception);
+            return null;
+        }
+    }
+
+    private async Task<PortalResponse> HandlePortalRequestAsync(PortalRequest request, CancellationToken cancellationToken)
+    {
+        var dialogs = _services.Dialogs;
+        switch (request.Operation)
+        {
+            case "OpenFile" or "SaveFile" or "SaveFiles":
+                return await _services.FileChooser.ShowAsync(request, cancellationToken);
+            case "ChooseApplication":
+                return await _services.AppChooser.ShowAsync(request, cancellationToken);
+            case "Screenshot":
+                var capture = await new ScreenshotPopup(dialogs).ShowAsync(request, cancellationToken);
+                return capture.Code == 0
+                    ? await _screenshots.CaptureForPortalAsync(request.Interactive, cancellationToken)
+                    : capture;
+            case "SetWallpaperURI":
+                if (request.SetOn is not ("" or "background") ||
+                    !Uri.TryCreate(request.Uri, UriKind.Absolute, out var uri) || !uri.IsFile || uri.Host.Length != 0)
+                {
+                    AppLogger.Warning("Portal", "Wallpaper requests require a local file URI and the desktop background target");
+                    return PortalResponse.Failed;
+                }
+
+                var approval = await new WallpaperPopup(dialogs).ShowAsync(request, cancellationToken);
+                if (approval.Code != 0)
+                {
+                    return approval;
+                }
+
+                return await _services.SetPortalWallpaperAsync(uri.LocalPath, cancellationToken)
+                    ? new PortalResponse(0, [])
+                    : PortalResponse.Failed;
+            default:
+                return PortalResponse.Failed;
+        }
     }
 
     public void Dispose()
@@ -329,6 +381,11 @@ internal sealed class ShellLoop : IDisposable
             return;
         }
 
+        if (_screenshots.SelectingOutputId is ulong selectionOutput && !_views.ContainsKey(selectionOutput))
+        {
+            _screenshots.CancelPortalCapture();
+        }
+
         _screenshots.TakeRequests(_services, inputOwnerId);
         foreach (var output in _layer.Outputs)
         {
@@ -368,7 +425,8 @@ internal sealed class ShellLoop : IDisposable
                     ownerOutput.PressedKey,
                     ownerOutput.TextInput,
                     ownerOutput.Input.ScrollDelta,
-                    ownerOutput.ControlPressed);
+                    ownerOutput.ControlPressed,
+                    ownerOutput.ShiftPressed);
             }
         }
 
@@ -523,6 +581,7 @@ internal sealed class ShellLoop : IDisposable
         _screenshots.ProcessPendingCapture(_layer, _services);
         if (_services.TryTakeLockScreenRequest())
         {
+            _screenshots.CancelPortalCapture();
             _authorizationDialog.RevokeAll();
             _services.Overview.Close();
             _layer.SetKeyboardInteractiveBar(0);

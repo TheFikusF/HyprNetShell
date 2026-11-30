@@ -51,7 +51,7 @@ internal sealed class CalculatorTab(
     public Node Draw() => new BoxNode {
         Direction = Direction.Vertical,
         HorizontalAlignment = ItemsAlignment.Stretch,
-        Style = new Style { Spacing = 8 },
+        Style = Style.Spacer,
         Children =
         [
             MainDialogTabUi.BuildSectionHeader("Calculator", "Type an expression and press Enter"),

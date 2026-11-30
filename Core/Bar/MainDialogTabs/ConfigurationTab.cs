@@ -1,6 +1,7 @@
 using HyprNetShell.GUI;
 using HyprNetShell.Core.Assets;
 using HyprNetShell.Core.Bar.Common;
+using HyprNetShell.Core.Bar.Dialogs.Portals;
 using HyprNetShell.Core.Features.System;
 using HyprNetShell.GUI.Helpers;
 using HyprNetShell.GUI.Layout;
@@ -13,7 +14,8 @@ namespace HyprNetShell.Core.Bar.MainDialogTabs;
 internal sealed class ConfigurationTab(
     WallpaperModuleService wallpapers,
     HistoryStore history,
-    TextInputCoordinator inputs) : IMainDialogTab
+    TextInputCoordinator inputs,
+    FileChooserPopup fileChooser) : IMainDialogTab
 {
     private readonly Ref<float> _slideshowSwitchAnimation = new(wallpapers.SlideshowEnabled ? 1.0f : 0.0f);
     private readonly ModulesCommon.BoxState _decreaseState = new();
@@ -22,12 +24,12 @@ internal sealed class ConfigurationTab(
     private readonly ModulesCommon.BoxState _notificationIncreaseState = new();
     private readonly ModulesCommon.BoxState _clipboardDecreaseState = new();
     private readonly ModulesCommon.BoxState _clipboardIncreaseState = new();
-    private readonly TextInputCoordinator.Input _wallpaperDirectoryInput = inputs.Create(
+    private readonly PathInput _wallpaperDirectoryInput = new(inputs, fileChooser, inputs.Create(
         "Wallpaper directory",
         wallpapers.WallpaperDirectory,
         "Directory containing wallpaper images",
         4096,
-        wallpapers.SetWallpaperDirectory);
+        wallpapers.SetWallpaperDirectory), directory: true);
 
     public string Id => "general";
     public string Title => "General";
@@ -35,7 +37,7 @@ internal sealed class ConfigurationTab(
 
     public void Activate()
     {
-        inputs.SetValue(_wallpaperDirectoryInput, wallpapers.WallpaperDirectory);
+        _wallpaperDirectoryInput.SetValue(wallpapers.WallpaperDirectory);
     }
 
     public void MoveSelection(SelectionDirection direction)
@@ -55,7 +57,7 @@ internal sealed class ConfigurationTab(
             MainDialogTabUi.BuildSectionHeader("Wallpaper settings", "Saved automatically"),
             BuildSlideshowToggle(),
             BuildDurationControl(),
-            inputs.Build(_wallpaperDirectoryInput),
+            _wallpaperDirectoryInput.Build(),
             MainDialogTabUi.BuildSectionHeader("History settings", "Saved automatically"),
             BuildHistoryControl(
                 "Notification history",
@@ -125,7 +127,7 @@ internal sealed class ConfigurationTab(
                 new BoxNode
                 {
                     VerticalAlignment = ItemsAlignment.Center,
-                    Style = new Style { Spacing = 8 },
+                    Style = Style.Spacer,
                     Children =
                     [
                         BuildDurationButton("-", -1, _decreaseState),
@@ -171,7 +173,7 @@ internal sealed class ConfigurationTab(
             new BoxNode
             {
                 VerticalAlignment = ItemsAlignment.Center,
-                Style = new Style { Spacing = 8 },
+                Style = Style.Spacer,
                 Children =
                 [
                     BuildValueButton("-", () => setValue(value - HistoryStore.LIMIT_STEP), decreaseState),

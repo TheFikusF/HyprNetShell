@@ -15,6 +15,8 @@ indent_size = 2
 trim_trailing_whitespace = false
 
 [*.cs]
+dotnet_diagnostic.CA1416.severity = none
+
 # Allman blocks; initializers, empty blocks, and semicolon-only auto-properties may stay inline.
 # Roslyn cannot preserve only auto-property blocks: manually expand all other nonempty blocks.
 csharp_new_line_before_open_brace = accessors, anonymous_methods, anonymous_types, control_blocks, events, indexers, lambdas, local_functions, methods, properties, types

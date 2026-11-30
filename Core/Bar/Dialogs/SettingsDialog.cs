@@ -33,8 +33,9 @@ internal sealed class SettingsDialog : IDialogWindow, IDisposable
         _textInputs = new TextInputCoordinator(services.ClipboardHistory);
         _tabs =
         [
-            new Tab(new ConfigurationTab(services.Wallpapers, services.History, _textInputs)),
-            new Tab(new VisualsConfigurationTab(_textInputs)),
+            new Tab(new ConfigurationTab(services.Wallpapers, services.History, _textInputs, services.FileChooser)),
+            new Tab(new VisualsConfigurationTab(_textInputs, services.FileChooser)),
+            new Tab(new DefaultApplicationsTab(services.AppChooser)),
             ..(services.OnlineAccounts.HasConfiguredProviders
                 ? new[] { new Tab(new OnlineAccountsConfigurationTab(services.OnlineAccounts)) }
                 : []),
@@ -87,7 +88,7 @@ internal sealed class SettingsDialog : IDialogWindow, IDisposable
                 }
                 break;
             case DialogKey.Tab:
-                SelectTab((_activeTabIndex + 1) % _tabs.Length);
+                SelectTab((_activeTabIndex + (input.ShiftPressed ? _tabs.Length - 1 : 1)) % _tabs.Length);
                 break;
             case DialogKey.Up:
                 ActiveTab.MoveSelection(SelectionDirection.Up);
@@ -117,24 +118,32 @@ internal sealed class SettingsDialog : IDialogWindow, IDisposable
         return DialogInputResult.None;
     }
 
-    public Node Draw() => new BoxNode(1000) {
-        Direction = Direction.Vertical,
+    public Node Draw() => new BoxNode(1120)
+    {
         HorizontalAlignment = ItemsAlignment.Stretch,
         VerticalAlignment = ItemsAlignment.Start,
-        Style = ModulesCommon.PopupStyle() with { Padding = 24, Spacing = 12 },
+        Style = ModulesCommon.PopupStyle() with { Padding = 24, Spacing = 20 },
         Children =
         [
-            new TextNode("Settings", 24),
-            BuildTabs(),
-            ActiveTab.Draw(),
+            BuildSidebar(),
+            new BoxNode
+            {
+                Flex = 1,
+                Direction = Direction.Vertical,
+                HorizontalAlignment = ItemsAlignment.Stretch,
+                Children = [ActiveTab.Draw()],
+            },
         ],
     };
 
-    private BoxNode BuildTabs() => new(height: 46) {
+    private BoxNode BuildSidebar() => new(width: 200)
+    {
+        Flex = 0,
+        Direction = Direction.Vertical,
         HorizontalAlignment = ItemsAlignment.Stretch,
-        VerticalAlignment = ItemsAlignment.Stretch,
-        Style = Style.Spacer,
-        Children = [.. _tabs.Select(BuildTab)],
+        VerticalAlignment = ItemsAlignment.Start,
+        Style = new Style { Spacing = 8 },
+        Children = [new TextNode("Settings", 24), .._tabs.Select(BuildTab)],
     };
 
     private Node BuildTab(Tab tab)
@@ -145,20 +154,19 @@ internal sealed class SettingsDialog : IDialogWindow, IDisposable
         var target = tab.State.Hovered ? Color.Lighten(normal, 0.12f) : normal;
         tab.State.Background = Color.LerpSmooth(tab.State.Background, target, 18, Renderer.DeltaTime);
 
-        var iconOnly = tab.Content is InfoConfigurationTab;
-        return new BoxNode(width: iconOnly ? 46 : null, height: 46) {
-            HorizontalAlignment = ItemsAlignment.Center,
+        return new BoxNode(height: 42)
+        {
+            HorizontalAlignment = ItemsAlignment.Start,
             VerticalAlignment = ItemsAlignment.Center,
             OnClick = () => SelectTab(index),
             IsHovered = tab.State.Hovered,
             Style = ModulesCommon.ModuleStyle(tab.State.Background) with {
-                Spacing = 8,
+                Padding = new Insets(12, 6),
+                Spacing = 10,
                 BorderRadius = 8,
                 BorderWidth = selected ? ThemeManager.Current.Border.Width : 0,
             },
-            Children = iconOnly
-                ? [new ImageNode(tab.Content.Icon, color: ThemeManager.Current.Text)]
-                : [new ImageNode(tab.Content.Icon, color: ThemeManager.Current.Text), tab.Content.Title],
+            Children = [new ImageNode(tab.Content.Icon, 18, 18, ThemeManager.Current.Text), new TextNode(tab.Content.Title, 15)],
         };
     }
 

@@ -84,7 +84,7 @@ internal sealed class ClipboardManagerTab(
         return new BoxNode {
             Direction = Direction.Vertical,
             HorizontalAlignment = ItemsAlignment.Stretch,
-            Style = new Style { Spacing = 8 },
+            Style = Style.Spacer,
             Children =
             [
                 MainDialogTabUi.BuildSectionHeader("Clipboard",
@@ -93,7 +93,7 @@ internal sealed class ClipboardManagerTab(
                 {
                     HorizontalAlignment = ItemsAlignment.Stretch,
                     VerticalAlignment = ItemsAlignment.Center,
-                    Style = new Style { Spacing = 8 },
+                    Style = Style.Spacer,
                     Children = [inputs.Build(_queryInput), BuildDateDropdown()],
                 },
                 BoundedListUi.BuildScrollableResults(
@@ -101,7 +101,7 @@ internal sealed class ClipboardManagerTab(
                     {
                         Direction = Direction.Vertical,
                         HorizontalAlignment = ItemsAlignment.Stretch,
-                        Style = new Style { Spacing = 8 },
+                        Style = Style.Spacer,
                         Children = [.._filteredEntries.VisibleItems(_firstIndex).Select(item => BuildRow(item.Item, item.Index))],
                     },
                     _firstIndex, _filteredEntries.Count, BoundedListUi.DEFAULT_VISIBLE_ITEM_COUNT,

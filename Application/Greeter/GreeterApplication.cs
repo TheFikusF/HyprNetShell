@@ -8,6 +8,7 @@ using HyprNetShell.GUI;
 using HyprNetShell.GUI.Layout;
 using HyprNetShell.Native.Managed;
 using HyprNetShell.Rendering.Renderers;
+using System.Runtime.Versioning;
 
 namespace HyprNetShell.Application.Greeter;
 
