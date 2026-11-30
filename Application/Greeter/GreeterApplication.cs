@@ -26,11 +26,11 @@ internal static partial class GreeterApplication
                 disable_splash_rendering = true,
                 disable_autoreload = true,
             },
+            cursor = { invisible = true },
             animations = { enabled = false },
             xwayland = { enabled = false },
         })
         """;
-
 
     internal static int Run()
     {
