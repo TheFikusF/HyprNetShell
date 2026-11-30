@@ -220,8 +220,10 @@ public sealed class StatusBarServices : IDisposable
         string iconName = "",
         bool storeInHistory = false,
         EncodedImageData? image = null,
-        bool showImageAsPreview = false) =>
-        Notifications.ShowLocal(title, body, iconName, storeInHistory, image, showImageAsPreview);
+        bool showImageAsPreview = false,
+        bool showCopyActions = false) =>
+        Notifications.ShowLocal(title, body, iconName, storeInHistory, image, showImageAsPreview,
+            showCopyActions: showCopyActions);
 
     public bool CopyWithoutClipboardNotification(byte[] data, Func<bool> copy) =>
         ClipboardHistory.CopyWithoutNotification(data, copy);

@@ -208,7 +208,7 @@ internal static class NotificationCard
         if (!ReferenceEquals(state.CopySource, notification))
         {
             state.CopySource = notification;
-            state.CopyItems = NotificationCopyActions.Find(notification);
+            state.CopyItems = notification.ShowCopyActions ? NotificationCopyActions.Find(notification) : [];
         }
 
         CardAction[] actions =

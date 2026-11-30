@@ -24,6 +24,9 @@ public sealed record NotificationSnapshot(
     bool StoreInHistory,
     bool ShowImageAsPreview,
     DateTime ReceivedAt,
-    DateTime PopupUntil);
+    DateTime PopupUntil)
+{
+    internal bool ShowCopyActions { get; init; }
+}
 
 public sealed record NotificationActionSnapshot(string Key, string Label);

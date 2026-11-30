@@ -57,7 +57,9 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
             true,
             false,
             item.ReceivedAt,
-            DateTime.MinValue)));
+            DateTime.MinValue) {
+            ShowCopyActions = item.AppName != "HyprNetShell" || item.DesktopEntry != "hyprnetshell",
+        }));
         _history.LimitsChanged += ApplyHistoryLimit;
         // Claim the bus name before the bar starts drawing so notifications sent
         // during startup cannot race the embedded daemon initialization.
@@ -160,7 +162,8 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
         bool storeInHistory = true,
         EncodedImageData? image = null,
         bool showImageAsPreview = false,
-        RawImageData? transientIcon = null)
+        RawImageData? transientIcon = null,
+        bool showCopyActions = false)
     {
         var now = DateTime.UtcNow;
         lock (_gate)
@@ -180,7 +183,9 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
                 storeInHistory,
                 showImageAsPreview,
                 now,
-                _doNotDisturb ? DateTime.MinValue : now + PopupDuration);
+                _doNotDisturb ? DateTime.MinValue : now + PopupDuration) {
+                ShowCopyActions = showCopyActions,
+            };
             _items.Insert(0, notification);
             TrimHistoryItems();
 
@@ -315,7 +320,9 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
                 true,
                 false,
                 now,
-                _doNotDisturb ? DateTime.MinValue : now + PopupDuration);
+                _doNotDisturb ? DateTime.MinValue : now + PopupDuration) {
+                ShowCopyActions = true,
+            };
 
             if (replacementIndex >= 0)
             {

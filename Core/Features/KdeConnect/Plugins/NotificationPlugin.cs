@@ -75,7 +75,8 @@ internal sealed class NotificationPlugin(NotificationService notifications)
         }
 
         // Do not retain phone content in the shell's on-disk notification history.
-        var localId = notifications.ShowLocal(incoming.Title, incoming.Body, storeInHistory: false, transientIcon: incoming.Icon);
+        var localId = notifications.ShowLocal(incoming.Title, incoming.Body, storeInHistory: false,
+                    transientIcon: incoming.Icon, showCopyActions: true);
         _mirrors[key] = new Mirror(incoming, localId);
     }
 
