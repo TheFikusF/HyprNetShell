@@ -74,7 +74,7 @@ internal sealed class GreetdClient(NetworkStream stream) : IDisposable
     internal Task<Reply> StartSession(CancellationToken token) => Request("start_session", token, writer =>
     {
         writer.WriteStartArray("cmd");
-        writer.WriteStringValue("dbus-run-session");
+        // Keep the authenticated session bus so PAM-started services and desktop apps share it.
         writer.WriteStringValue("start-hyprland");
         writer.WriteEndArray();
         writer.WriteStartArray("env");
