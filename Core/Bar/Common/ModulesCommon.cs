@@ -10,6 +10,8 @@ namespace HyprNetShell.Core.Bar.Common;
 
 public static class ModulesCommon
 {
+    internal const int STANDARD_WIDGET_HEIGHT = 36;
+
     private static readonly AppIconResolver IconResolver = new();
 
     public static Color ToBackground(Color color) => Color.Lerp(ThemeManager.Current.Panel, color, 0.125f) with { A = 0.9f };
@@ -34,12 +36,12 @@ public static class ModulesCommon
             ],
         };
 
-    public static Node BuildBadge(string text, Color fill) => new BoxNode(14, 14) {
+    public static Node BuildBadge(string text, Color fill, Color? textColor = null) => new BoxNode(14, 14) {
         Direction = Direction.Horizontal,
         HorizontalAlignment = ItemsAlignment.Center,
         VerticalAlignment = ItemsAlignment.Center,
         Style = new Style { BackgroundColor = fill, BorderRadius = new BorderRadius(ThemeManager.Current.Border.Radius) },
-        Children = { new TextNode(text, 8) },
+        Children = { new TextNode(text, ThemeManager.Current.Text.SmallSize, color: textColor) },
     };
 
     public static Node BuildAppBadge(string className, int iconSize, Color fill)

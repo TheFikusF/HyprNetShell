@@ -38,6 +38,8 @@ internal sealed class TextInputCoordinator(ClipboardHistoryService clipboard)
         internal float? TextSize { get; } = textSize;
     }
 
+    internal const int FIELD_PADDING = 12;
+
     private Input? _activeInput;
 
     internal bool HasActiveInput => _activeInput is not null;
@@ -101,35 +103,36 @@ internal sealed class TextInputCoordinator(ClipboardHistoryService clipboard)
             : active ? value + caret : value;
         var inputColor = active || input.Value.Length > 0 ? ThemeManager.Current.Text : ThemeManager.Current.Text.MutedColor;
         var background = active && !input.AlwaysActive ? ThemeManager.Current.Active : ThemeManager.Current.Panel;
-        var text = new TextNode(displayedValue, input.TextSize ?? (hasLabel ? ThemeManager.Current.Text.Size : 16), inputColor) {
-            Flex = rightWidget is null ? 0 : 1,
-        };
-
+        var text = new TextNode(displayedValue, input.TextSize ?? (hasLabel ? ThemeManager.Current.Text.Size : 16), inputColor);
+        Action activate = () => _activeInput = input;
+        Node body = text;
         if (rightWidget is not null)
         {
-            rightWidget = new BoxNode {
+            body = new BoxNode {
                 HorizontalAlignment = ItemsAlignment.Stretch,
                 VerticalAlignment = ItemsAlignment.Center,
                 Style = Style.Spacer,
-                Children = [
-                    new BoxNode() {
+                Children =
+                [
+                    new BoxNode {
                         Flex = 1,
-                        Children = [text]
+                        OnClick = activate,
+                        Children = [text],
                     },
-                    rightWidget
+                    rightWidget,
                 ],
             };
         }
 
-        var body = rightWidget ?? text;
+        Action? activateField = rightWidget is null ? activate : null;
         return hasLabel
             ? new BoxNode {
                 Direction = Direction.Vertical,
                 HorizontalAlignment = ItemsAlignment.Stretch,
                 VerticalAlignment = ItemsAlignment.Start,
-                OnClick = () => _activeInput = input,
+                OnClick = activateField,
                 Style = ModulesCommon.ModuleStyle(background) with {
-                    Padding = 12,
+                    Padding = FIELD_PADDING,
                     BorderRadius = 8,
                     BorderWidth = active && !input.AlwaysActive ? ThemeManager.Current.Border.Width : 0,
                     Spacing = 5,
@@ -143,9 +146,9 @@ internal sealed class TextInputCoordinator(ClipboardHistoryService clipboard)
             : new BoxNode(height: 46) {
                 HorizontalAlignment = ItemsAlignment.Stretch,
                 VerticalAlignment = ItemsAlignment.Center,
-                OnClick = () => _activeInput = input,
+                OnClick = activateField,
                 Style = ModulesCommon.ModuleStyle(background) with {
-                    Padding = new Insets(ThemeManager.Current.Text.Size, 8),
+                    Padding = FIELD_PADDING,
                     BorderRadius = 8,
                     BorderWidth = active && !input.AlwaysActive ? ThemeManager.Current.Border.Width : 0,
                 },

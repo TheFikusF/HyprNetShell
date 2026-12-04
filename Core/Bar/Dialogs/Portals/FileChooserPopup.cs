@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Xml;
 using HyprNetShell.Core.Assets;
 using HyprNetShell.Core.Bar.Common;
 using HyprNetShell.Core.Features.Portals;
@@ -25,14 +26,29 @@ public sealed class FileChooserPopup
             SaveFiles,
         }
 
-        private sealed record Entry(string Path, bool Directory);
-        private sealed record Listing(string Folder, Entry[] Entries, string Error = "");
+        private enum SortOrder
+        {
+            Default,
+            NameAscending,
+            NameDescending,
+            Newest,
+            Oldest,
+        }
+
+        private sealed record Entry(string Path, bool Directory, DateTime? Modified = null, long? Size = null);
+        private sealed record Listing(string Folder, Entry[] Entries, string Error = "", bool Recent = false);
         private sealed record Selection(string[] Values, string Error = "", string? Overwrite = null);
 
+        private const int POPUP_WIDTH = 1040;
         private const int ENTRY_ICON_SIZE = 32;
+        private const int VISIBLE_BOOKMARKS = 8;
+
+        private static readonly string[] SizeUnits = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
+        private static readonly string[] SortOptions = ["Sort: Default", "Name: A–Z", "Name: Z–A", "Newest first", "Oldest first"];
 
         private readonly HashSet<string> _selectedPaths = new(StringComparer.Ordinal);
         private readonly ScrollbarNode.DragState _scrollbar = new();
+        private readonly ScrollbarNode.DragState _placesScrollbar = new();
         private readonly Mode _mode;
         private readonly string[] _files;
         private readonly CancellationToken cancellationToken;
@@ -45,6 +61,14 @@ public sealed class FileChooserPopup
         private readonly TextInputCoordinator.Input _nameInput;
         private readonly ModulesCommon.BoxState[] _rowStates = Enumerable.Range(0, VISIBLE_ROWS)
             .Select(_ => new ModulesCommon.BoxState()).ToArray();
+        private Task<FileChooserPlaces.Place[]>? _loadingPlaces;
+        private FileChooserPlaces.Place[] _places = [];
+        private FileChooserPlaces.Place[] _bookmarks = [];
+        private int _firstBookmark;
+        private bool _showingRecents;
+        private DropdownNode? _sortDropdown;
+        private Theme? _sortTheme;
+        private SortOrder _sortOrder;
         private Task<Listing>? _loading;
         private Task<Selection>? _checking;
         private Entry[] _allEntries = [];
@@ -54,7 +78,7 @@ public sealed class FileChooserPopup
         private string? _overwrite;
         private int _firstRow;
         private int _cursor;
-        private int _selectionAnchor = -1;
+
         private bool _showHidden;
 
         public Window(PortalRequest request, ClipboardHistoryService clipboard, CancellationToken cancellationToken) : base(request)
@@ -63,19 +87,20 @@ public sealed class FileChooserPopup
             _mode = ParseMode(_request.Operation);
             _files = [.. _request.Files];
             _inputs = new TextInputCoordinator(clipboard);
-            _searchInput = _inputs.Create("", "", "Search this folder…", 4096, _ => FilterEntries(), alwaysActive: true);
+            _searchInput = _inputs.Create("", "", "Search entries…", 4096, _ => FilterEntries(), alwaysActive: true);
             _locationInput = _inputs.Create("", "", "Folder path", 4096, pasteReplacesValue: true);
             _nameInput = _inputs.Create("File name", _request.CurrentName, "Enter a file name", 4096, pasteReplacesValue: true);
         }
 
         private bool IsDirectory => _mode == Mode.SaveFiles || (_mode == Mode.OpenFile && _request.Directory);
+        private bool RecentFoldersOnly => _mode != Mode.OpenFile || IsDirectory;
         private bool IsMultiple => _mode == Mode.OpenFile && _request.Multiple;
         private int RowCount => _entries.Length;
         private bool IsBusy => _loading is not null || _checking is not null;
         private bool CanAccept => !IsBusy && (_mode switch {
-            Mode.OpenFile => _selectedPaths.Count > 0 || (IsDirectory && _folder.Length > 0),
-            Mode.SaveFile => _folder.Length > 0 && _nameInput.Value.Length > 0,
-            Mode.SaveFiles => _folder.Length > 0 && _files.Length > 0,
+            Mode.OpenFile => _selectedPaths.Count > 0 || (IsDirectory && !_showingRecents && _folder.Length > 0),
+            Mode.SaveFile => !_showingRecents && _folder.Length > 0 && _nameInput.Value.Length > 0,
+            Mode.SaveFiles => !_showingRecents && _folder.Length > 0 && _files.Length > 0,
             _ => false,
         });
 
@@ -88,6 +113,7 @@ public sealed class FileChooserPopup
                 return;
             }
 
+            _loadingPlaces = Task.Run(() => FileChooserPlaces.ReadPlaces(cancellationToken), cancellationToken);
             Navigate(string.IsNullOrEmpty(_request.CurrentFolder)
                 ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
                 : _request.CurrentFolder);
@@ -123,6 +149,21 @@ public sealed class FileChooserPopup
                 return DialogInputResult.None;
             }
 
+            if (input.ShortcutNumber is { } number)
+            {
+                var index = number - 1;
+                if (index < _places.Length)
+                {
+                    Navigate(_places[index].Path);
+                }
+                else if (index - _places.Length < _bookmarks.Length)
+                {
+                    Navigate(_bookmarks[index - _places.Length].Path);
+                }
+
+                return DialogInputResult.None;
+            }
+
             if (input.Key == DialogKey.Tab)
             {
                 if (_inputs.IsActive(_searchInput))
@@ -147,10 +188,6 @@ public sealed class FileChooserPopup
             }
             else if (input.Key is DialogKey.Up or DialogKey.Down || input.ScrollDelta != 0)
             {
-                if (IsMultiple && input.ShiftPressed && _selectionAnchor < 0)
-                {
-                    _selectionAnchor = _cursor;
-                }
 
                 var direction = input.Key == DialogKey.Up || input.Key != DialogKey.Down && input.ScrollDelta < 0 ? -1 : 1;
                 BoundedListUi.MoveSelection(ref _cursor, ref _firstRow, direction, RowCount, VISIBLE_ROWS);
@@ -166,7 +203,6 @@ public sealed class FileChooserPopup
             else if (input.ControlPressed && input.Key == DialogKey.PhysicalA && IsMultiple && !IsBusy && _inputs.IsActive(_searchInput))
             {
                 _selectedPaths.UnionWith(_entries.Where(CanSelectEntry).Select(entry => entry.Path));
-                _selectionAnchor = _cursor;
             }
             else if (input.Key == DialogKey.Backspace)
             {
@@ -198,30 +234,19 @@ public sealed class FileChooserPopup
                     return;
                 }
 
-                if (input.ShiftPressed && _selectionAnchor >= 0)
-                {
-                    var first = Math.Min(_selectionAnchor, _cursor);
-                    var last = Math.Max(_selectionAnchor, _cursor);
-                    for (var index = first; index <= last; index++)
-                    {
-                        if (CanSelectEntry(_entries[index]))
-                        {
-                            _selectedPaths.Add(_entries[index].Path);
-                        }
-                    }
-                }
-                else
-                {
-                    Select(_entries[_cursor]);
-                    _selectionAnchor = _cursor;
-                }
-
+                Select(_entries[_cursor]);
                 return;
             }
 
             if (_inputs.IsActive(_locationInput))
             {
                 GoToLocation();
+                return;
+            }
+
+            if (_showingRecents && (_mode is Mode.SaveFile or Mode.SaveFiles) && _cursor < RowCount)
+            {
+                Navigate(_entries[_cursor].Path);
                 return;
             }
 
@@ -267,7 +292,24 @@ public sealed class FileChooserPopup
                 return BuildWindow(children);
             }
 
-            BuildBrowser(children);
+            var browser = new List<Node>();
+            BuildBrowser(browser);
+            children.Add(new BoxNode {
+                HorizontalAlignment = ItemsAlignment.Stretch,
+                Style = new Style { Spacing = 12 },
+                Children =
+                [
+                    BuildPlaces(),
+                    new BoxNode
+                    {
+                        Flex = 1,
+                        Direction = Direction.Vertical,
+                        HorizontalAlignment = ItemsAlignment.Stretch,
+                        Style = Style.Spacer,
+                        Children = browser,
+                    },
+                ],
+            });
 
             if (_error.Length > 0)
             {
@@ -283,31 +325,34 @@ public sealed class FileChooserPopup
 
         private void BuildBrowser(List<Node> children)
         {
-            children.Add(new BoxNode(height: 46)
-            {
+            children.Add(new BoxNode(height: 46) {
                 HorizontalAlignment = ItemsAlignment.Stretch,
                 VerticalAlignment = ItemsAlignment.Center,
-                Style = new Style { Spacing = 8 },
+                Style = Style.Spacer,
                 Children =
                 [
-                    NavigationButton("up", Icons.FolderUp, GoUp, !IsBusy && _folder.Length > 1),
-                    NavigationButton("home", Icons.House,
-                        () => Navigate(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), !IsBusy),
+                    NavigationButton("up", Icons.FolderUp, GoUp, !IsBusy && (_showingRecents || _folder.Length > 1)),
                     _inputs.Build(_locationInput),
                     NavigationButton("go", Icons.ArrowRight, GoToLocation, !IsBusy),
+                    BuildSortDropdown(),
                 ],
             });
-            children.Add(new BoxNode(height: 46)
-            {
+            children.Add(new BoxNode(height: 46) {
                 HorizontalAlignment = ItemsAlignment.Stretch,
                 VerticalAlignment = ItemsAlignment.Center,
-                Style = new Style { Spacing = 8 },
+                Style = Style.Spacer,
                 Children = [_inputs.Build(_searchInput), BuildHiddenSwitch()],
             });
 
             if (IsBusy || _entries.Length == 0)
             {
-                children.Add(MainDialogTabUi.BuildMessage(IsBusy ? "Working…" : "No matching entries"));
+                children.Add(MainDialogTabUi.BuildMessage(IsBusy
+                    ? "Working…"
+                    : _showingRecents && _allEntries.Length == 0
+                        ? (RecentFoldersOnly
+                            ? "No recent local folders"
+                            : "No recent local files")
+                        : "No matching entries"));
             }
             else
             {
@@ -335,14 +380,100 @@ public sealed class FileChooserPopup
             }
         }
 
+        private DropdownNode BuildSortDropdown()
+        {
+            var theme = ThemeManager.Current;
+            if (_sortDropdown is null || !ReferenceEquals(_sortTheme, theme))
+            {
+                _sortTheme = theme;
+                _sortDropdown = new DropdownNode(152, SortOptions, (int)_sortOrder, Icons.ChevronDown, Icons.Check, index =>
+                {
+                    _sortOrder = (SortOrder)index;
+                    FilterEntries();
+                });
+            }
+
+            return _sortDropdown;
+        }
+
+        private BoxNode BuildPlaces()
+        {
+            var buttons = new List<Node>
+            {
+                new TextNode("Places"),
+                PlaceButton("recent", "Recents", Icons.FolderClock, BrowseRecents, _showingRecents),
+            };
+
+            var firstFolder = 0;
+            if (_places.Length > 0 && _places[0].Type == FileChooserPlaces.Kind.Home)
+            {
+                buttons.Add(BuildPlace(_places[0], 1));
+                firstFolder = 1;
+            }
+
+            if (_places.Length > firstFolder)
+            {
+                buttons.Add(ModulesCommon.BuildDivider(ThemeManager.Current.Border.Color, height: 1));
+                for (var index = firstFolder; index < _places.Length; index++)
+                {
+                    buttons.Add(BuildPlace(_places[index], index + 1));
+                }
+            }
+
+            if (_bookmarks.Length > 0)
+            {
+                buttons.Add(ModulesCommon.BuildDivider(ThemeManager.Current.Border.Color, height: 1));
+                buttons.Add(BoundedListUi.BuildList(_bookmarks, (place, index) => BuildPlace(place, _places.Length + index + 1),
+                    _firstBookmark, VISIBLE_BOOKMARKS, first => _firstBookmark = first, _placesScrollbar));
+            }
+            return new BoxNode(190) {
+                Direction = Direction.Vertical,
+                HorizontalAlignment = ItemsAlignment.Stretch,
+                Style = Style.Spacer,
+                Children = buttons,
+            };
+        }
+
+        private BoxNode BuildPlace(FileChooserPlaces.Place place, int number) => PlaceButton("place:" + place.Path,
+            SafeText(place.Label), PlaceIcon(place.Type), () => Navigate(place.Path), !_showingRecents && place.Path == _folder,
+            number <= 10 ? number % 10 : null);
+
+        private static SvgAsset PlaceIcon(FileChooserPlaces.Kind kind) => kind switch {
+            FileChooserPlaces.Kind.Home => Icons.House,
+            FileChooserPlaces.Kind.Bookmark => Icons.FolderBookmark,
+            FileChooserPlaces.Kind.Desktop => Icons.Monitor,
+            FileChooserPlaces.Kind.Documents => Icons.FileText,
+            FileChooserPlaces.Kind.Downloads => Icons.FolderDown,
+            FileChooserPlaces.Kind.Music => Icons.Headphones,
+            FileChooserPlaces.Kind.Pictures => Icons.Images,
+            FileChooserPlaces.Kind.Videos => Icons.Film,
+            _ => Icons.Folder,
+        };
+
+        private BoxNode PlaceButton(string key, string label, SvgAsset icon, Action action, bool active, int? number = null)
+        {
+            var theme = ThemeManager.Current;
+            return ActionButton.Build(_navigationButtons, key, null, action, isEnabled: !IsBusy,
+                style: ActionButton.ButtonStyle.Default with {
+                    Background = active ? theme.Active : theme.Panel,
+                    HorizontalAlignment = ItemsAlignment.Start,
+                },
+                content:
+                [
+                    number is { } shortcut ? ModulesCommon.BuildBadge(shortcut.ToString(), theme.Border.Color, active ? theme.Active : theme.Panel) : null,
+                    new ImageNode(icon, 16, 16, theme.Text),
+                    new TextNode(label, wrapping: TextWrapping.Ellipsis, maxLines: 1),
+                ]);
+        }
+
+
         private BoxNode NavigationButton(string key, SvgAsset icon, Action action, bool enabled) =>
             ActionButton.Build(_navigationButtons, key, null, action, icon, enabled);
 
         private BoxNode BuildHiddenSwitch()
         {
             var enabled = !IsBusy && _folder.Length > 0;
-            return new BoxNode(height: 46)
-            {
+            return new BoxNode(height: 46) {
                 Flex = 0,
                 VerticalAlignment = ItemsAlignment.Center,
                 Style = Style.Spacer,
@@ -364,16 +495,22 @@ public sealed class FileChooserPopup
         private void ToggleHidden()
         {
             _showHidden = !_showHidden;
-            Navigate(_folder);
+            if (_showingRecents)
+            {
+                BrowseRecents();
+            }
+            else
+            {
+                Navigate(_folder);
+            }
         }
 
         private void ClearSelection()
         {
             _selectedPaths.Clear();
-            _selectionAnchor = -1;
         }
 
-        private static BoxNode BuildWindow(ICollection<Node> children) => new(900) {
+        private static BoxNode BuildWindow(ICollection<Node> children) => new(POPUP_WIDTH) {
             Direction = Direction.Vertical,
             HorizontalAlignment = ItemsAlignment.Stretch,
             Style = ModulesCommon.PopupStyle() with { Padding = 24, Spacing = 8 },
@@ -383,28 +520,92 @@ public sealed class FileChooserPopup
         private Node BuildEntry(Entry entry, int index)
         {
             var focused = index == _cursor;
+            var selected = focused || _selectedPaths.Contains(entry.Path);
             var state = _rowStates[index % VISIBLE_ROWS].UpdateColor(focused ? ThemeManager.Current.Active : ThemeManager.Current.Panel);
-            return new BoxNode(height: 48) {
+            var theme = ThemeManager.Current;
+            var border = theme.Border.Width;
+            return new BoxNode(height: _showingRecents ? 60 : 48) {
                 HorizontalAlignment = ItemsAlignment.Stretch,
                 VerticalAlignment = ItemsAlignment.Center,
                 OnClick = () => ActivateEntry(entry, index),
                 IsHoveredThrough = state.Hovered,
+                LayoutBorderWidth = new Insets(border),
                 Style = ModulesCommon.ModuleStyle(state.Background) with {
                     BorderRadius = 8,
-                    BorderWidth = focused ? ThemeManager.Current.Border.Width : 0,
-                    Padding = new Insets(16, 8),
-                    Spacing = 14,
+                    BorderWidth = focused ? border : 0,
+                    Padding = new Insets(16, 0),
+                    Spacing = 0,
                 },
+                OptionalChildren =
+                [
+                    BuildEntryContext(entry, index),
+                    entry.Directory ? null : BuildEntryMetadata(FormatSize(entry.Size), selected),
+                    BuildEntryMetadata(entry.Modified?.ToLocalTime().ToString("g") ?? "—", selected, flex: 3),
+                ],
+            };
+        }
+
+        private BoxNode BuildEntryContext(Entry entry, int index) => new() {
+            Flex = entry.Directory ? 9 : 7,
+            HorizontalAlignment = ItemsAlignment.Stretch,
+            VerticalAlignment = ItemsAlignment.Center,
+            Style = new Style { Spacing = 14 },
+            OptionalChildren =
+            [
+                BuildEntryIcon(entry),
+                BuildEntryLabel(entry),
+                _selectedPaths.Contains(entry.Path) ? new ImageNode(Icons.Check, 20, 20, ThemeManager.Current.Text) : null,
+                entry.Directory && IsDirectory && IsMultiple
+                    ? Button("browse", "Browse", () => Navigate(entry.Path), row: index)
+                    : null,
+            ],
+        };
+
+        private static BoxNode BuildEntryMetadata(string value, bool selected, int flex = 2) => new() {
+            Flex = flex,
+            HorizontalAlignment = ItemsAlignment.Stretch,
+            VerticalAlignment = ItemsAlignment.Center,
+            Style = new Style { Padding = new Insets(0, 0, 0, 12) },
+            Children = [new TextNode(value, color: selected
+                ? ThemeManager.Current.Text.Color
+                : ThemeManager.Current.Text.MutedColor,
+                wrapping: TextWrapping.Ellipsis, maxLines: 1)],
+        };
+
+        private static string FormatSize(long? size)
+        {
+            if (size is not { } bytes)
+            {
+                return "—";
+            }
+
+            var amount = (double)bytes;
+            var unit = 0;
+            while (amount >= 1024 && unit < SizeUnits.Length - 1)
+            {
+                amount /= 1024;
+                unit++;
+            }
+
+            return $"{amount:0.#} {SizeUnits[unit]}";
+        }
+
+        private Node BuildEntryLabel(Entry entry)
+        {
+            var title = new TextNode(SafeText(Path.GetFileName(entry.Path)), wrapping: TextWrapping.Ellipsis, maxLines: 1);
+            if (!_showingRecents)
+            {
+                return title;
+            }
+
+            return new BoxNode(new Style { Spacing = 2 }) {
+                Direction = Direction.Vertical,
+                Flex = 1,
                 Children =
                 [
-                    BuildEntryIcon(entry),
-                    new TextNode(SafeText(Path.GetFileName(entry.Path)), maxLines: 1),
-                    ..(_selectedPaths.Contains(entry.Path)
-                        ? new Node[] { new ImageNode(Icons.Check, 20, 20, ThemeManager.Current.Text) }
-                        : []),
-                    ..(entry.Directory && IsDirectory && IsMultiple
-                        ? new[] { Button("browse", "Browse", () => Navigate(entry.Path), row: index) }
-                        : []),
+                    title,
+                    new TextNode(SafeText(Path.GetDirectoryName(entry.Path) ?? ""), ThemeManager.Current.Text.SmallSize,
+                        ThemeManager.Current.Text.MutedColor, maxLines: 1),
                 ],
             };
         }
@@ -439,8 +640,7 @@ public sealed class FileChooserPopup
             }
 
             var scale = (float)ENTRY_ICON_SIZE / Math.Max(width, height);
-            return new BoxNode(ENTRY_ICON_SIZE, ENTRY_ICON_SIZE)
-            {
+            return new BoxNode(ENTRY_ICON_SIZE, ENTRY_ICON_SIZE) {
                 Flex = 0,
                 HorizontalAlignment = ItemsAlignment.Center,
                 VerticalAlignment = ItemsAlignment.Center,
@@ -449,8 +649,7 @@ public sealed class FileChooserPopup
             };
         }
 
-        private static SvgAsset FileTypeIcon(string? contentType) => contentType switch
-        {
+        private static SvgAsset FileTypeIcon(string? contentType) => contentType switch {
             "text/csv" or "text/tab-separated-values" or "application/vnd.ms-excel" or
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" or
                 "application/vnd.oasis.opendocument.spreadsheet" => Icons.FileSpreadsheet,
@@ -471,7 +670,6 @@ public sealed class FileChooserPopup
         private void ActivateEntry(Entry entry, int index)
         {
             _cursor = index;
-            _selectionAnchor = index;
             if (entry.Directory && !(IsDirectory && IsMultiple))
             {
                 Navigate(entry.Path);
@@ -489,7 +687,11 @@ public sealed class FileChooserPopup
 
         private void GoUp()
         {
-            if (!IsBusy && Path.GetDirectoryName(_folder) is { } parent)
+            if (!IsBusy && _showingRecents)
+            {
+                Navigate(_folder.Length > 0 ? _folder : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            }
+            else if (!IsBusy && Path.GetDirectoryName(_folder) is { } parent)
             {
                 Navigate(parent);
             }
@@ -498,11 +700,33 @@ public sealed class FileChooserPopup
         private void FilterEntries()
         {
             var query = _searchInput.Value.Trim();
-            _entries = query.Length == 0 ? _allEntries : _allEntries.Where(entry =>
-                Path.GetFileName(entry.Path).Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var entries = query.Length == 0 ? _allEntries.AsEnumerable() : _allEntries.Where(entry =>
+                Path.GetFileName(entry.Path).Contains(query, StringComparison.OrdinalIgnoreCase));
+            _entries = [.. SortEntries(entries)];
             _cursor = _firstRow = 0;
-            _selectionAnchor = -1;
             _scrollbar.Reset();
+        }
+
+        private IEnumerable<Entry> SortEntries(IEnumerable<Entry> entries)
+        {
+            if (_sortOrder == SortOrder.Default || _showingRecents && _sortOrder == SortOrder.Newest)
+            {
+                return entries;
+            }
+
+            if (_showingRecents && _sortOrder == SortOrder.Oldest)
+            {
+                return entries.Reverse();
+            }
+
+            var foldersFirst = entries.OrderByDescending(entry => entry.Directory);
+            return _sortOrder switch {
+                SortOrder.NameAscending => foldersFirst.ThenBy(entry => Path.GetFileName(entry.Path), StringComparer.OrdinalIgnoreCase),
+                SortOrder.NameDescending => foldersFirst.ThenByDescending(entry => Path.GetFileName(entry.Path), StringComparer.OrdinalIgnoreCase),
+                SortOrder.Newest => foldersFirst.ThenByDescending(entry => entry.Modified),
+                SortOrder.Oldest => foldersFirst.ThenBy(entry => entry.Modified),
+                _ => entries,
+            };
         }
 
         private void Navigate(string location)
@@ -517,6 +741,41 @@ public sealed class FileChooserPopup
             var baseFolder = _folder.Length > 0 ? _folder : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var showHidden = _showHidden;
             _loading = Task.Run(() => ReadFolder(location, baseFolder, showHidden, IsDirectory, cancellationToken), cancellationToken);
+        }
+
+        private void BrowseRecents()
+        {
+            if (IsBusy || IsCompleted)
+            {
+                return;
+            }
+
+            _inputs.Activate(_searchInput);
+            _error = "";
+            var showHidden = _showHidden;
+            var folder = _folder;
+            var foldersOnly = RecentFoldersOnly;
+            _loading = Task.Run(() =>
+            {
+                try
+                {
+                    var paths = FileChooserPlaces.ReadRecents(foldersOnly, showHidden, cancellationToken);
+                    var entries = new List<Entry>(paths.Length);
+                    foreach (var path in paths)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        FileSystemInfo info = foldersOnly ? new DirectoryInfo(path) : new FileInfo(path);
+                        entries.Add(ReadEntry(info, foldersOnly));
+                    }
+
+                    return new Listing(folder, [.. entries], Recent: true);
+                }
+                catch (Exception exception) when (IsPathError(exception) || exception is XmlException)
+                {
+                    AppLogger.Warning(nameof(FileChooserPopup), "Could not read the desktop recent history", exception);
+                    return new Listing(folder, [], "Could not read recent entries.");
+                }
+            }, cancellationToken);
         }
 
         private void Select(Entry entry)
@@ -554,6 +813,20 @@ public sealed class FileChooserPopup
 
         private void ApplyResults()
         {
+            if (_loadingPlaces is { IsCompleted: true } loadingPlaces)
+            {
+                _loadingPlaces = null;
+                if (loadingPlaces.IsCompletedSuccessfully)
+                {
+                    _places = loadingPlaces.Result.Where(place => place.Type != FileChooserPlaces.Kind.Bookmark).ToArray();
+                    _bookmarks = loadingPlaces.Result.Where(place => place.Type == FileChooserPlaces.Kind.Bookmark).ToArray();
+                }
+                else if (loadingPlaces.Exception is { } exception)
+                {
+                    AppLogger.Warning(nameof(FileChooserPopup), "Could not load quick-access folders", exception);
+                }
+            }
+
             if (_loading is { IsCompleted: true } loading)
             {
                 _loading = null;
@@ -563,13 +836,14 @@ public sealed class FileChooserPopup
                     _error = result.Error;
                     if (result.Error.Length == 0)
                     {
-                        if (!string.Equals(_folder, result.Folder, StringComparison.Ordinal))
+                        if (_showingRecents != result.Recent || !string.Equals(_folder, result.Folder, StringComparison.Ordinal))
                         {
                             _inputs.SetValue(_searchInput, "");
                         }
 
+                        _showingRecents = result.Recent;
                         _folder = result.Folder;
-                        _inputs.SetValue(_locationInput, result.Folder);
+                        _inputs.SetValue(_locationInput, result.Recent ? "" : result.Folder);
                         _allEntries = result.Entries;
                         FilterEntries();
                         if (!IsMultiple)
@@ -683,7 +957,7 @@ public sealed class FileChooserPopup
                     var directory = (entry.Attributes & FileAttributes.Directory) != 0;
                     if ((showHidden || !entry.Name.StartsWith('.')) && (!directoriesOnly || directory))
                     {
-                        entries.Add(new Entry(entry.FullName, directory));
+                        entries.Add(ReadEntry(entry, directory));
                     }
                 }
 
@@ -695,6 +969,21 @@ public sealed class FileChooserPopup
             {
                 AppLogger.Warning(nameof(FileChooserPopup), "Could not read the portal folder", exception);
                 return new Listing("", [], "Could not open that folder. Check its location and permissions.");
+            }
+        }
+
+        private static Entry ReadEntry(FileSystemInfo info, bool directory)
+        {
+            try
+            {
+                var modified = info.LastWriteTimeUtc;
+                var size = !directory && info is FileInfo file ? (long?)file.Length : null;
+                return new Entry(info.FullName, directory, modified, size);
+            }
+            catch (Exception exception) when (IsPathError(exception))
+            {
+                AppLogger.Warning(nameof(FileChooserPopup), "Could not read file chooser entry metadata", exception);
+                return new Entry(info.FullName, directory);
             }
         }
 

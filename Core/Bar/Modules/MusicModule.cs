@@ -2,6 +2,7 @@ using System.Globalization;
 using HyprNetShell.GUI;
 using HyprNetShell.Core.Assets;
 using HyprNetShell.Core.Bar.Common;
+using HyprNetShell.Core.Configuration;
 using HyprNetShell.Core.Features.System;
 using HyprNetShell.Core.Models;
 using HyprNetShell.Core.Platform;
@@ -14,7 +15,10 @@ using HyprNetShell.Rendering.Primitives;
 
 namespace HyprNetShell.Core.Bar.Modules;
 
-internal sealed class MusicModule(MusicModuleService service, PopupCoordinator popupCoordinator) : IDrawableModule
+internal sealed class MusicModule(
+    MusicModuleService service,
+    Func<int> getEdgeWidgetHeight,
+    PopupCoordinator popupCoordinator) : IDrawableModule
 {
     private enum PlayerAction
     {
@@ -26,7 +30,7 @@ internal sealed class MusicModule(MusicModuleService service, PopupCoordinator p
     }
 
     private const int VISIBLE_CHARACTERS = 35;
-    private const int IMAGE_SIZE = 34;
+
     private const int POPUP_WIDTH = 512 + 64;
     private const int POPUP_IMAGE_SIZE = 128 + 64;
     private const int QUEUE_IMAGE_SIZE = 42;
@@ -51,14 +55,41 @@ internal sealed class MusicModule(MusicModuleService service, PopupCoordinator p
             return new SpacerNode();
         }
 
-        return _node.Draw([
-
-            BuildTextBody(music)
-        ], () => BuildPopup(music));
+        var widget = AppConfigurationStore.Shared.Snapshot.Visuals?.FancyMusic != false
+            ? BuildTextBody(music, Math.Max(1, getEdgeWidgetHeight()))
+            : BuildCompactWidget(music);
+        return _node.Draw([widget], () => BuildPopup(music));
     }
 
-    private Node BuildCover(MusicSnapshot music)
+    private BoxNode BuildCompactWidget(MusicSnapshot music) => new(height: ModulesCommon.STANDARD_WIDGET_HEIGHT) {
+        VerticalAlignment = ItemsAlignment.Center,
+        Style = ModulesCommon.ModuleStyle(ThemeManager.Current.Panel) with {
+            Padding = new Insets(6, 3),
+            Spacing = 4,
+        },
+        Children =
+        [
+            BuildCompactControl(music, PlayerAction.Previous, Icons.SkipBack),
+            BuildCompactControl(music, PlayerAction.PlayPause, music.Playing ? Icons.Pause : Icons.Play),
+            BuildCompactControl(music, PlayerAction.Next, Icons.SkipForward),
+            new MarqueeTextNode(music.Label, VISIBLE_CHARACTERS),
+        ],
+    };
+
+    private BoxNode BuildCompactControl(MusicSnapshot music, PlayerAction action, SvgAsset icon)
     {
+        var iconSize = ThemeManager.Current.IconSize;
+        return new BoxNode(iconSize + 4, iconSize) {
+            HorizontalAlignment = ItemsAlignment.Center,
+            VerticalAlignment = ItemsAlignment.Center,
+            OnClick = () => Control(music, action),
+            Children = [new ImageNode(icon, iconSize, iconSize, ThemeManager.Current.Text)],
+        };
+    }
+
+    private Node BuildCover(MusicSnapshot music, int coverSize)
+    {
+        var imageSize = Math.Max(1, coverSize - 2 * (int)MathF.Ceiling(ThemeManager.Current.Border.Width));
         _coverButton.Background = Color.LerpSmooth(_coverButton.Background,
             _coverButton.Hovered || string.IsNullOrWhiteSpace(music.ImagePath)
                 ? Color.White
@@ -70,8 +101,8 @@ internal sealed class MusicModule(MusicModuleService service, PopupCoordinator p
             [
                 string.IsNullOrWhiteSpace(music.ImagePath)
                     ? new SpacerNode()
-                    : new ImageNode(music.ImagePath, IMAGE_SIZE, IMAGE_SIZE),
-                new BoxNode(IMAGE_SIZE, IMAGE_SIZE)
+                    : new ImageNode(music.ImagePath, imageSize, imageSize),
+                new BoxNode(imageSize, imageSize)
                 {
                     IgnoreLayout = true,
                     VerticalAlignment = ItemsAlignment.Center,
@@ -87,12 +118,12 @@ internal sealed class MusicModule(MusicModuleService service, PopupCoordinator p
                     Children = [new ImageNode(music.Playing ? Icons.Pause : Icons.Play, 18, 18, _coverButton.Background)]
                 }
             ],
-            width: IMAGE_SIZE + 6, height: IMAGE_SIZE + 6, 4, 0,
+            width: coverSize, height: coverSize, 4, 0,
             onClick: () => Control(music, PlayerAction.PlayPause),
             ignoreLayout: true);
     }
 
-    private Node BuildTextBody(MusicSnapshot music) => BuildSurface(music,
+    private Node BuildTextBody(MusicSnapshot music, int coverSize) => BuildSurface(music,
         [
             new BoxNode
             {
@@ -105,20 +136,24 @@ internal sealed class MusicModule(MusicModuleService service, PopupCoordinator p
                     BuildSurface(music, [new ImageNode(Icons.SkipBack, 18, 18, ThemeManager.Current.Text)],
                         right: false,
                         onClick: () => Control(music, PlayerAction.Previous),
+                        height: ModulesCommon.STANDARD_WIDGET_HEIGHT,
                         padding: new Insets(6, 4)
                     ),
-                    new BoxNode(IMAGE_SIZE),
-                    BuildCover(music),
+                    new BoxNode(coverSize),
+                    BuildCover(music, coverSize),
                     BuildSurface(music, [new ImageNode(Icons.SkipForward, 18, 18, ThemeManager.Current.Text)],
                         left: false,
                         onClick: () => Control(music, PlayerAction.Next),
+                        height: ModulesCommon.STANDARD_WIDGET_HEIGHT,
                         padding: new Insets(6, 4)
                     )
                 ]
             },
-            new BoxNode(18 * 2 + 6 * 4 + 2 * 2 + IMAGE_SIZE),
+            new BoxNode(18 * 2 + 6 * 4 + 2 * 2 + coverSize),
             new MarqueeTextNode(music.Label, VISIBLE_CHARACTERS)
-        ], padding: new Insets(6, 8, 6, -2),
+        ],
+        height: ModulesCommon.STANDARD_WIDGET_HEIGHT,
+        padding: new Insets(6, 8, 6, -2),
         horizontalAlignment: ItemsAlignment.Start, darken: 0.5f
     );
 

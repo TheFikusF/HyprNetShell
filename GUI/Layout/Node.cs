@@ -21,19 +21,13 @@ public enum Direction
 
 public interface IWidthBoundNode
 {
-    bool AcceptsWidthBound
-    {
-        get;
-    }
+    bool AcceptsWidthBound { get; }
     void SetMaxWidth(int maxWidth, bool stretch);
 }
 
 public interface IHeightBoundNode
 {
-    bool AcceptsHeightBound
-    {
-        get;
-    }
+    bool AcceptsHeightBound { get; }
     void SetMaxHeight(int maxHeight, bool stretch);
 }
 
@@ -54,14 +48,8 @@ public struct Style
 
 public abstract class Node
 {
-    public virtual int Width
-    {
-        get;
-    }
-    public virtual int Height
-    {
-        get;
-    }
+    public virtual int Width { get; }
+    public virtual int Height { get; }
 
     /// <summary>
     /// Main-axis share in a stretch-aligned parent. Null preserves equal-share stretching;
@@ -139,14 +127,8 @@ public abstract class Node
 
 public class SpacerNode : Node
 {
-    public override int Width
-    {
-        get;
-    }
-    public override int Height
-    {
-        get;
-    }
+    public override int Width { get; }
+    public override int Height { get; }
 
     public SpacerNode(int width = 0, int height = 0)
     {

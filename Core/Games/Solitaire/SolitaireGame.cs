@@ -20,20 +20,11 @@ internal sealed class SolitaireCard(SolitaireSuit suit, int rank)
 {
     internal SolitaireSuit Suit { get; } = suit;
     internal int Rank { get; } = rank;
-    internal bool FaceUp
-    {
-        get; set;
-    }
+    internal bool FaceUp { get; set; }
     internal float RenderX { get; set; } = -200;
     internal float RenderY { get; set; } = -200;
-    internal float Flip
-    {
-        get; set;
-    }
-    internal float TiltDegrees
-    {
-        get; set;
-    }
+    internal float Flip { get; set; }
+    internal float TiltDegrees { get; set; }
     internal bool IsRed => Suit is SolitaireSuit.Diamonds or SolitaireSuit.Hearts;
 
     internal string RankSymbol => Rank switch {

@@ -19,13 +19,13 @@ internal sealed class InfoConfigurationTab(StatusBarServices services) : IMainDi
 
     private readonly SystemInfoService _systemInfo = new();
     private readonly Dictionary<string, ModulesCommon.BoxState> _buttonStates = [];
+    private readonly TabBar _pages = new(Direction.Vertical, width: 245);
     private readonly ScrollableTextNode _licenseText = new("", width: null, height: 320);
     private DropdownNode? _licenseDropdown;
     private Theme? _dropdownTheme;
     private int _selectedPage;
     private int _selectedLicense;
     private bool _licenseLoaded;
-
 
     public string Id => "info";
     public string Title => "Info";
@@ -42,8 +42,6 @@ internal sealed class InfoConfigurationTab(StatusBarServices services) : IMainDi
         {
             SelectPage(Math.Clamp(_selectedPage + (direction == SelectionDirection.Left ? -1 : 1), 0, 2));
         }
-
-
     }
 
     public void ActivateSelection()
@@ -55,18 +53,12 @@ internal sealed class InfoConfigurationTab(StatusBarServices services) : IMainDi
         var content = _selectedPage == 2 ? BuildLicenses() : BuildInformation();
         return new BoxNode(new Style { Spacing = 12 }, ItemsAlignment.Stretch)
         {
-            new BoxNode(245)
-            {
-                Direction = Direction.Vertical,
-                HorizontalAlignment = ItemsAlignment.Stretch,
-                Style = Style.Spacer,
-                Children =
+            _pages.Build(
                 [
-                    BuildPageButton("System", "Hardware and session", 0),
-                    BuildPageButton("About", "About HyprNetShell", 1),
-                    BuildPageButton("Licenses", "Project and native notices", 2),
-                ],
-            },
+                    new("system", "System", Subtitle: "Hardware and session"),
+                    new("about", "About", Subtitle: "About HyprNetShell"),
+                    new("licenses", "Licenses", Subtitle: "Project and native notices"),
+                ], _selectedPage, SelectPage),
             new BoxNode(new Style { Spacing = 12 }, ItemsAlignment.Stretch)
             {
                 Direction = Direction.Vertical,
@@ -149,28 +141,6 @@ internal sealed class InfoConfigurationTab(StatusBarServices services) : IMainDi
         }
     }
 
-    private BoxNode BuildPageButton(string title, string subtitle, int index)
-    {
-        var selected = _selectedPage == index;
-        var state = _buttonStates.GetState("page-" + index, ThemeManager.Current.Panel)
-            .UpdateColor(selected ? ThemeManager.Current.Active : ThemeManager.Current.Panel);
-        return new BoxNode {
-            Direction = Direction.Vertical,
-            IsHovered = state.Hovered,
-            OnClick = () => SelectPage(index),
-            Style = ModulesCommon.ModuleStyle(state.Background) with {
-                Padding = 12,
-                BorderRadius = 8,
-                BorderWidth = selected ? ThemeManager.Current.Border.Width : 0,
-                Spacing = 3,
-            },
-            Children =
-            [
-                new TextNode(title),
-                new TextNode(subtitle, ThemeManager.Current.Text.SmallSize, selected ? ThemeManager.Current.Text : ThemeManager.Current.Text.MutedColor),
-            ],
-        };
-    }
 
     private Node BuildGroup(InfoGroup group) => new BoxNode {
         HorizontalAlignment = ItemsAlignment.Stretch,

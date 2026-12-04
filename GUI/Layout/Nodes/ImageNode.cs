@@ -16,10 +16,7 @@ public class ImageNode : Node
 
     public float CornerRadius { get; init; }
 
-    public float RotationRadians
-    {
-        get; init;
-    }
+    public float RotationRadians { get; init; }
 
     public ImageNode(
         string imagePath,

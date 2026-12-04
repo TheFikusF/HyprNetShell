@@ -505,7 +505,7 @@ internal sealed class ShellLoop : IDisposable
                 _renderer.Width,
                 _renderer.Height,
                 layer: RenderLayer.Dialog);
-            dialogLayout.AddNode(_services.Dialogs.Draw());
+            dialogLayout.AddNode(_services.Dialogs.Draw(_services.CornerRadius));
         }
         PerformanceProfiler.End(_performanceProfiler, PerformancePhase.DrawDialog);
 
@@ -523,6 +523,11 @@ internal sealed class ShellLoop : IDisposable
 
         Layout.DrawLayers();
         Layout.Input = LayoutInput.None;
+        var cornerRadius = _services.GetScreenCornerRadius(output.Name);
+        if (cornerRadius > 0)
+        {
+            DrawScreenCorners(output.Width, output.Height, cornerRadius, _views[output.Id].ScreenCornerOutset);
+        }
 
         PerformanceProfiler.Begin(_performanceProfiler, PerformancePhase.SetInputRegions);
         SubmitInputRegionsIfChanged(output);
@@ -539,6 +544,32 @@ internal sealed class ShellLoop : IDisposable
         PerformanceProfiler.Begin(_performanceProfiler, PerformancePhase.SwapBuffers);
         _ = _layer.SwapBuffers(output.Id);
         PerformanceProfiler.End(_performanceProfiler, PerformancePhase.SwapBuffers);
+    }
+
+    private void DrawScreenCorners(int width, int height, int windowRadius, int outset)
+    {
+        var radius = (int)Math.Min((long)windowRadius + outset, Math.Min(width, height) / 2);
+        for (var row = 0; row < radius; row++)
+        {
+            var dy = radius - row - 0.5f;
+            var edge = radius - MathF.Sqrt((float)radius * radius - dy * dy);
+            var solid = (int)edge;
+            var alpha = edge - solid;
+            var bottom = height - 1 - row;
+            if (solid > 0)
+            {
+                _renderer.FillRect(new Rect(0, row, solid, 1), Color.Black);
+                _renderer.FillRect(new Rect(width - solid, row, solid, 1), Color.Black);
+                _renderer.FillRect(new Rect(0, bottom, solid, 1), Color.Black);
+                _renderer.FillRect(new Rect(width - solid, bottom, solid, 1), Color.Black);
+            }
+
+            var feather = Color.Black with { A = alpha };
+            _renderer.FillRect(new Rect(solid, row, 1, 1), feather);
+            _renderer.FillRect(new Rect(width - solid - 1, row, 1, 1), feather);
+            _renderer.FillRect(new Rect(solid, bottom, 1, 1), feather);
+            _renderer.FillRect(new Rect(width - solid - 1, bottom, 1, 1), feather);
+        }
     }
 
     private void SubmitInputRegionsIfChanged(HyprLayer.Output output)

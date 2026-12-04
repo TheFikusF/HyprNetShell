@@ -5,10 +5,7 @@ namespace HyprNetShell.Core.Services;
 /// <summary>All calls occur on the application main thread. The service owns and disposes the backend.</summary>
 public interface IWindowThumbnailBackend : IDisposable
 {
-    bool IsAvailable
-    {
-        get;
-    }
+    bool IsAvailable { get; }
     /// <summary>Returns the complete current window list, including while capture is disabled.
     /// Handles are stable and must not be reused during this backend's lifetime.
     /// Identifier is opaque; Address is an exact Hyprland client address, never inferred from title/app ID.

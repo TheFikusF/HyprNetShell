@@ -14,18 +14,9 @@ internal enum SelectionDirection
 
 internal interface IMainDialogTab
 {
-    string Id
-    {
-        get;
-    }
-    string Title
-    {
-        get;
-    }
-    SvgAsset Icon
-    {
-        get;
-    }
+    string Id { get; }
+    string Title { get; }
+    SvgAsset Icon { get; }
     bool HandleScroll => true;
 
     void Activate();

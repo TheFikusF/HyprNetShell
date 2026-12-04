@@ -12,6 +12,7 @@ public class BoxNode : Node, IEnumerable<Node>, IWidthBoundNode, IHeightBoundNod
 {
     private readonly int? _explicitWidth;
     private readonly int? _explicitHeight;
+
     private int? _measuredWidth;
     private int? _measuredHeight;
     private int? _maxWidth;
@@ -19,70 +20,24 @@ public class BoxNode : Node, IEnumerable<Node>, IWidthBoundNode, IHeightBoundNod
     private int? _stretchedWidth;
     private int? _stretchedHeight;
 
-    public bool IgnoreLayout
-    {
-        get; init;
-    }
+    public bool IgnoreLayout { get; init; }
 
-    public int? Top
-    {
-        get; init;
-    }
+    public int? Top { get; init; }
+    public int? Right { get; init; }
+    public int? Bottom { get; init; }
+    public int? Left { get; init; }
 
-    public int? Right
-    {
-        get; init;
-    }
+    public ItemsAlignment HorizontalAlignment { get; init; }
+    public ItemsAlignment VerticalAlignment { get; init; }
+    public Direction Direction { get; init; }
 
-    public int? Bottom
-    {
-        get; init;
-    }
+    public Ref<bool>? IsHovered { get; init; }
+    public Ref<bool>? IsHoveredThrough { get; init; }
 
-    public int? Left
-    {
-        get; init;
-    }
+    public Action? OnClick { get; init; }
+    public Action? OnClickThrough { get; init; }
 
-    public ItemsAlignment HorizontalAlignment
-    {
-        get; init;
-    }
-
-    public ItemsAlignment VerticalAlignment
-    {
-        get; init;
-    }
-
-    public Direction Direction
-    {
-        get; init;
-    }
-
-    public Ref<bool>? IsHovered
-    {
-        get; init;
-    }
-
-    public Ref<bool>? IsHoveredThrough
-    {
-        get; init;
-    }
-
-    public Action? OnClick
-    {
-        get; init;
-    }
-
-    public Action? OnClickThrough
-    {
-        get; init;
-    }
-
-    public Action<float>? OnScroll
-    {
-        get; init;
-    }
+    public Action<float>? OnScroll { get; init; }
 
     public bool ConsumesScroll { get; init; }
 
@@ -143,16 +98,22 @@ public class BoxNode : Node, IEnumerable<Node>, IWidthBoundNode, IHeightBoundNod
         }
     }
 
-    private int LeftInset => (int)MathF.Ceiling(Style.BorderWidth.Left + Style.Padding.Left);
-    private int RightInset => (int)MathF.Ceiling(Style.BorderWidth.Right + Style.Padding.Right);
-    private int TopInset => (int)MathF.Ceiling(Style.BorderWidth.Top + Style.Padding.Top);
-    private int BottomInset => (int)MathF.Ceiling(Style.BorderWidth.Bottom + Style.Padding.Bottom);
+    // A changing visual border can reserve a fixed amount of layout space.
+    public Insets? LayoutBorderWidth { get; init; }
+
+    private Insets BorderInset => LayoutBorderWidth ?? Style.BorderWidth;
+    private int LeftInset => (int)MathF.Ceiling(BorderInset.Left + Style.Padding.Left);
+    private int RightInset => (int)MathF.Ceiling(BorderInset.Right + Style.Padding.Right);
+    private int TopInset => (int)MathF.Ceiling(BorderInset.Top + Style.Padding.Top);
+    private int BottomInset => (int)MathF.Ceiling(BorderInset.Bottom + Style.Padding.Bottom);
     private int HorizontalInset => LeftInset + RightInset;
     private int VerticalInset => TopInset + BottomInset;
 
     private BorderRadius BorderRadius => Style.BorderRadius;
 
     public ICollection<Node> Children { get; init; } = [];
+
+    public IEnumerable<Node?> OptionalChildren { init => Children = [.. value.OfType<Node>()]; }
 
     public BoxNode(int? width = null, int? height = null)
     {

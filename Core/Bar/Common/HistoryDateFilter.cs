@@ -10,10 +10,7 @@ internal enum HistoryDateRange
 
 internal static class HistoryDateFilter
 {
-    public static IReadOnlyList<string> Labels
-    {
-        get;
-    } =
+    public static IReadOnlyList<string> Labels { get; } =
     [
         "All time",
         "Today",

@@ -9,9 +9,6 @@ namespace HyprNetShell.Core.Features.Hyprland;
 
 internal sealed class HyprlandService : IDisposable
 {
-    private static readonly TimeSpan RequestTimeout = TimeSpan.FromMilliseconds(800);
-    private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan ReconcileDelay = TimeSpan.FromMilliseconds(75);
 
     [Flags]
     private enum ReconcileKind
@@ -21,8 +18,12 @@ internal sealed class HyprlandService : IDisposable
         Clients = 2,
         Topology = 4,
         Full = 8,
+        Appearance = 16,
     }
 
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromMilliseconds(800);
+    private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan ReconcileDelay = TimeSpan.FromMilliseconds(75);
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly Lock _reconcileGate = new();
@@ -36,7 +37,11 @@ internal sealed class HyprlandService : IDisposable
     private string _focusedAddress = "";
     private bool _reconcileScheduled;
     private bool _disposed;
+    private volatile int _cornerRadius = -1;
+    private volatile int _borderWidth = -1;
 
+    public int? CornerRadius => _cornerRadius is var radius && radius >= 0 ? radius : null;
+    public int? BorderWidth => _borderWidth is var width && width >= 0 ? width : null;
     public HyprlandSnapshot Snapshot => _snapshot;
     internal string FocusedAddress => Volatile.Read(ref _focusedAddress);
 
@@ -46,6 +51,8 @@ internal sealed class HyprlandService : IDisposable
         _eventTask = RunEventLoopAsync(_cts.Token);
         _initialRefreshTask = RefreshAsync(_cts.Token);
     }
+
+    internal void RefreshAppearance() => ScheduleReconciliation(ReconcileKind.Appearance);
 
     public void Dispose()
     {
@@ -189,11 +196,22 @@ internal sealed class HyprlandService : IDisposable
                 case "windowtitle":
                     ScheduleReconciliation(ReconcileKind.Clients | ReconcileKind.ActiveWindow);
                     break;
+                case "fullscreen":
+                    ScheduleReconciliation(ReconcileKind.Clients);
+                    break;
+                case "activespecial":
+                case "activespecialv2":
+                    ScheduleReconciliation(ReconcileKind.Topology);
+                    break;
                 case "movewindow":
                 case "movewindowv2":
                     if (!TryMoveWindow(data, name.EndsWith("v2", StringComparison.Ordinal)))
                     {
                         ScheduleReconciliation(ReconcileKind.Clients | ReconcileKind.Topology);
+                    }
+                    else
+                    {
+                        ScheduleReconciliation(ReconcileKind.Clients);
                     }
                     break;
                 case "openwindow":
@@ -207,6 +225,9 @@ internal sealed class HyprlandService : IDisposable
                 case "moveworkspacev2":
                 case "renameworkspace":
                     ScheduleReconciliation(ReconcileKind.Topology);
+                    break;
+                case "configreloaded":
+                    RefreshAppearance();
                     break;
                 case "monitorremoved":
                 case "monitorremovedv2":
@@ -244,6 +265,10 @@ internal sealed class HyprlandService : IDisposable
 
             _focusedAddress = active?.Address ?? "";
             _snapshot = BuildSnapshot(active, clients, workspaces, monitors, devices);
+            if (_snapshot.Available)
+            {
+                RefreshAppearance();
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -339,6 +364,7 @@ internal sealed class HyprlandService : IDisposable
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(RequestTimeout);
 
+
             HyprClient? active = null;
             HyprClient[]? clients = null;
             HyprWorkspace[]? workspaces = null;
@@ -386,6 +412,11 @@ internal sealed class HyprlandService : IDisposable
             }
 
             _snapshot = current;
+            if ((kind & ReconcileKind.Appearance) != 0)
+            {
+                _cornerRadius = await ReadAppearanceOptionAsync("decoration:rounding", timeout.Token) ?? _cornerRadius;
+                _borderWidth = await ReadAppearanceOptionAsync("general:border_size", timeout.Token) ?? _borderWidth;
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -398,6 +429,27 @@ internal sealed class HyprlandService : IDisposable
         {
             _refreshLock.Release();
         }
+    }
+
+    private async Task<int?> ReadAppearanceOptionAsync(string name, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var option = DeserializeRequired(
+                await RequestJsonAsync($"getoption {name}", cancellationToken), HyprlandJsonContext.Default.HyprIntegerOption);
+            if (option.Value is >= 0)
+            {
+                return option.Value;
+            }
+
+            AppLogger.Warning("Hyprland", $"getoption {name} did not return a nonnegative integer");
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            AppLogger.Warning("Hyprland", $"Could not read {name}; keeping its previous value", exception);
+        }
+
+        return null;
     }
 
     private async Task<string?> RequestJsonAsync(string command, CancellationToken cancellationToken)
@@ -491,7 +543,8 @@ internal sealed class HyprlandService : IDisposable
                 monitor.Name,
                 monitor.Name == currentMonitor?.Name,
                 monitorActiveWorkspace,
-                workspaceSnapshots));
+                workspaceSnapshots,
+                monitor.SpecialWorkspace?.Id ?? 0));
         }
 
         var workspaceList = monitorSnapshots
@@ -601,7 +654,8 @@ internal sealed class HyprlandService : IDisposable
                 monitor.Name,
                 monitor.Name == currentMonitor?.Name,
                 activeWorkspaceId,
-                workspaceSnapshots));
+                workspaceSnapshots,
+                monitor.SpecialWorkspace?.Id ?? 0));
         }
 
         var focusedWorkspaceId = currentMonitor?.ActiveWorkspace?.Id;
@@ -644,7 +698,9 @@ internal sealed class HyprlandService : IDisposable
         FirstNonEmpty(client.Title, client.ClassName, client.InitialClassName, "(untitled)"),
         client.Identifier ?? "",
         client.Size is { Length: >= 2 } ? client.Size[0] : 0,
-        client.Size is { Length: >= 2 } ? client.Size[1] : 0);
+        client.Size is { Length: >= 2 } ? client.Size[1] : 0,
+                client.Workspace?.Id ?? 0,
+                (client.Fullscreen & 2) != 0);
 
     private void UpdateLayoutFromEvent(string data)
     {

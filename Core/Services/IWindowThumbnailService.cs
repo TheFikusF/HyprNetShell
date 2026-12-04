@@ -4,14 +4,8 @@ namespace HyprNetShell.Core.Services;
 
 public interface IWindowThumbnailService : IDisposable
 {
-    bool IsAvailable
-    {
-        get;
-    }
-    IReadOnlyList<WindowThumbnailSnapshot> Snapshot
-    {
-        get;
-    }
+    bool IsAvailable { get; }
+    IReadOnlyList<WindowThumbnailSnapshot> Snapshot { get; }
     event Action<WindowThumbnailSnapshot>? WindowAdded;
     event Action<WindowThumbnailSnapshot>? WindowRemoved;
     void Update();

@@ -37,10 +37,7 @@ internal sealed class WeatherService : IDisposable
             : $"https://www.google.com/search?q={Uri.EscapeDataString("weather " + Location)}";
     }
 
-    internal string Location
-    {
-        get;
-    }
+    internal string Location { get; }
 
     internal WeatherSnapshot Snapshot
     {

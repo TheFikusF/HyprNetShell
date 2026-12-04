@@ -226,18 +226,9 @@ internal sealed class KdeConnectPacket : IDisposable
 {
     private readonly JsonDocument _document;
 
-    internal long Id
-    {
-        get;
-    }
-    internal string Type
-    {
-        get;
-    }
-    internal JsonElement Body
-    {
-        get;
-    }
+    internal long Id { get; }
+    internal string Type { get; }
+    internal JsonElement Body { get; }
 
     internal bool TryGetPayload(out int port, out int size)
     {

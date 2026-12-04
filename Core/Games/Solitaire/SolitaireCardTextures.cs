@@ -11,10 +11,7 @@ internal sealed class SolitaireCardTextures
 
     private readonly RawImageData[,] _faces = new RawImageData[4, 13];
 
-    internal RawImageData Back
-    {
-        get;
-    }
+    internal RawImageData Back { get; }
 
     internal SolitaireCardTextures()
     {

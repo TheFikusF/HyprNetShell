@@ -205,13 +205,11 @@ internal sealed class CalendarWidget
             Padding = 12,
             Spacing = 8
         },
-        Children =
+        OptionalChildren =
         [
             new TextNode(date.ToString("dddd, MMMM d"), color: ThemeManager.Current.Text.MutedColor),
             ..events.Take(5).Select(occurrence => new TextNode(occurrence.IsAllDay ? $"All day · {occurrence.Title}" : $"{occurrence.Start:HH:mm} · {occurrence.Title}", maxWidth: 256, wrapping: TextWrapping.Ellipsis)),
-            ..(events.Count > 5
-                ? new Node[] { new TextNode($"+{events.Count - 5} more", 12, ThemeManager.Current.Text.MutedColor) }
-                : []),
+            events.Count > 5 ? new TextNode($"+{events.Count - 5} more", 12, ThemeManager.Current.Text.MutedColor) : null,
         ],
     };
 }

@@ -33,8 +33,7 @@ internal static class PortalApplication
                 return;
             }
 
-            var signature = (portal, member) switch
-            {
+            var signature = (portal, member) switch {
                 (SCREENSHOT, "Screenshot" or "PickColor") => "ossa{sv}",
                 (FILE_CHOOSER, "OpenFile" or "SaveFile" or "SaveFiles") => "osssa{sv}",
                 (APP_CHOOSER, "ChooseApplication") => "ossasa{sv}",
@@ -290,8 +289,7 @@ internal static class PortalApplication
             name = name.Length == 0 ? System.IO.Path.GetFileName(currentFile) : name;
         }
 
-        return (handle, new PortalRequest
-        {
+        return (handle, new PortalRequest {
             Operation = operation,
             AppId = appId,
             Title = title,
@@ -372,8 +370,7 @@ internal static class PortalApplication
     private static void ReplyProperties(MethodContext context)
     {
         var member = context.Request.MemberAsString;
-        var signature = member switch
-        {
+        var signature = member switch {
             "Get" => "ss",
             "GetAll" => "s",
             "Set" => "ssv",

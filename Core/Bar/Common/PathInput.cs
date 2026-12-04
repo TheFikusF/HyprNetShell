@@ -30,8 +30,7 @@ internal sealed class PathInput(
         }
 
         inputs.Deactivate();
-        chooser.ShowInDialog(new PortalRequest
-        {
+        chooser.ShowInDialog(new PortalRequest {
             Operation = "OpenFile",
             AppId = "HyprNetShell",
             Title = input.Label,

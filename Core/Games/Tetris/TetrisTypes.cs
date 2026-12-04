@@ -66,10 +66,7 @@ public sealed class Block
         Scale = 1f;
     }
 
-    public TetraminoType Type
-    {
-        get;
-    }
+    public TetraminoType Type { get; }
     public BlockLayer Layer
     {
         get; internal set;

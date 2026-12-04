@@ -18,6 +18,8 @@ internal sealed class PowerModule(
     TrayModule tray,
     IHyprctl hyprctl,
     Action requestLockScreen,
+    Func<int> getEdgeWidgetHeight,
+    Func<float> getCornerRadius,
     PopupCoordinator popupCoordinator) : IDrawableModule
 {
     private const int AVATAR_SIZE = 48;
@@ -44,13 +46,13 @@ internal sealed class PowerModule(
     };
 
     private Node BuildPower() => _node.Draw([
-            new BoxNode(height: 52 - (int)(ThemeManager.Current.Border.Width * 2))
+            new BoxNode(height: getEdgeWidgetHeight())
             {
                 VerticalAlignment = ItemsAlignment.Center,
                 Style =
                     ModulesCommon.ModuleStyle(ModulesCommon.ToBackground(Color.FromRgb(210, 55, 55))) with
                     {
-                        BorderRadius = 8,
+                        BorderRadius = getCornerRadius(),
                         Padding = 8
                     },
                 Children = [new ImageNode(Icons.Power, 18, 18, ThemeManager.Current.Text)],

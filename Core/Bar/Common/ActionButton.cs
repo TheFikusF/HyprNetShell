@@ -60,7 +60,7 @@ public class ActionButton
         bool isEnabled = true,
         ButtonStyle? style = null,
         float flex = 0,
-        ICollection<Node>? content = null)
+        IEnumerable<Node?>? content = null)
         where TKey : notnull
         where TButton : ActionButton, new()
     {
@@ -81,7 +81,7 @@ public class ActionButton
 
     public BoxNode Build() => Build(null);
 
-    private BoxNode Build(ICollection<Node>? content)
+    private BoxNode Build(IEnumerable<Node?>? content)
     {
         var style = Style;
         if (!_initialized)
@@ -109,7 +109,7 @@ public class ActionButton
                 BorderWidth = 0,
                 Spacing = style.Spacing,
             },
-            Children = content ?? BuildContent(style),
+            Children = content is null ? BuildContent(style) : content.OfType<Node>().ToList(),
         };
     }
 

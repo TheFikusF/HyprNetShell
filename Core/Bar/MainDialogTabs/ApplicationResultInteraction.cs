@@ -15,10 +15,7 @@ internal enum ApplicationSelectionColumn
 
 internal sealed class ApplicationButtonState : ModulesCommon.BoxState
 {
-    internal int ActionIndex
-    {
-        get; set;
-    }
+    internal int ActionIndex { get; set; }
     internal Dictionary<int, ModulesCommon.BoxState> Actions { get; } = [];
 }
 

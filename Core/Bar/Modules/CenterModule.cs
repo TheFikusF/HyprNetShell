@@ -5,6 +5,7 @@ using HyprNetShell.Core.Bar.Common;
 using HyprNetShell.Core.Bar.Dialogs;
 using HyprNetShell.Core.Bar.MainDialogTabs;
 using HyprNetShell.Core.Bar.Modules.CenterWidgets;
+using HyprNetShell.Core.Configuration;
 using HyprNetShell.Core.Features.KdeConnect;
 using HyprNetShell.Core.Features.OnlineAccounts;
 using HyprNetShell.Core.Features.System;
@@ -81,6 +82,11 @@ internal sealed class CenterModule : IDrawableModule
     {
         var now = DateTime.Now;
         var snapshot = _notificationService.Snapshot;
+        var fancyClock = AppConfigurationStore.Shared.Snapshot.Visuals?.FancyClock != false;
+        if (!fancyClock)
+        {
+            _clockBounds = null;
+        }
 
         return _node.Draw([
                 new BoxNode(400 - 27 - 27)
@@ -93,13 +99,15 @@ internal sealed class CenterModule : IDrawableModule
                             ShadowColor = Color.Black with { A = 0.45f },
                             ShadowDistance = 5.0f
                         },
-                        Children = [
+                        OptionalChildren = [
                             BuildDateBadge(now),
                             new BoxNode(148, 36)
                             {
                                 Direction = Direction.Horizontal,
                                 HorizontalAlignment = ItemsAlignment.Center,
                                 VerticalAlignment = ItemsAlignment.Center,
+                                OnClick = fancyClock ? null : OpenClocks,
+                                Children = fancyClock ? [] : [new TextNode(now.ToString("HH:mm"), 20)],
                                 Style = ModulesCommon.ModuleStyle(ThemeManager.Current.Panel, false, false) with
                                 {
                                     Padding = new Insets(6, 4),
@@ -107,8 +115,8 @@ internal sealed class CenterModule : IDrawableModule
                                     Spacing = 6,
                                 }
                             },
-                            BuildTimeWidget(now),
-                            BuildNotificationsBadge(snapshot)
+                            fancyClock ? BuildTimeWidget(now) : null,
+                            BuildNotificationsBadge(snapshot),
                         ]
                     }
                 }
@@ -117,7 +125,7 @@ internal sealed class CenterModule : IDrawableModule
         // () => new SpacerNode());
     }
 
-    private BoxNode BuildDateBadge(DateTime now) => new(height: 36) {
+    private BoxNode BuildDateBadge(DateTime now) => new(height: ModulesCommon.STANDARD_WIDGET_HEIGHT) {
         Direction = Direction.Vertical,
         VerticalAlignment = ItemsAlignment.Center,
         Style = ModulesCommon.ModuleStyle(ThemeManager.Current.Panel, right: false) with {
@@ -226,7 +234,7 @@ internal sealed class CenterModule : IDrawableModule
         };
     }
 
-    private BoxNode BuildNotificationsBadge(NotificationsSnapshot snapshot) => new() {
+    private BoxNode BuildNotificationsBadge(NotificationsSnapshot snapshot) => new(height: ModulesCommon.STANDARD_WIDGET_HEIGHT) {
         Direction = Direction.Horizontal,
         VerticalAlignment = ItemsAlignment.Center,
         OnClick = _notificationService.ToggleDoNotDisturb,

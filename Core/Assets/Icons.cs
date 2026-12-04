@@ -145,6 +145,9 @@ public static partial class Icons
     [SvgAsset("assets/icons/lucide/plus.svg")]
     public static partial SvgAsset Add { get; }
 
+    [SvgAsset("assets/icons/lucide/minus.svg")]
+    public static partial SvgAsset Minus { get; }
+
     [SvgAsset("assets/icons/lucide/save.svg")]
     public static partial SvgAsset Save { get; }
 
@@ -286,6 +289,18 @@ public static partial class Icons
     [SvgAsset("assets/icons/lucide/folder.svg")]
     public static partial SvgAsset Folder { get; }
 
+    [SvgAsset("assets/icons/lucide/folder-bookmark.svg")]
+    public static partial SvgAsset FolderBookmark { get; }
+
+    [SvgAsset("assets/icons/lucide/folder-clock.svg")]
+    public static partial SvgAsset FolderClock { get; }
+
+    [SvgAsset("assets/icons/lucide/folder-down.svg")]
+    public static partial SvgAsset FolderDown { get; }
+
+    [SvgAsset("assets/icons/lucide/images.svg")]
+    public static partial SvgAsset Images { get; }
+
     [SvgAsset("assets/icons/lucide/file.svg")]
     public static partial SvgAsset File { get; }
 
@@ -318,4 +333,19 @@ public static partial class Icons
 
     [SvgAsset("assets/icons/lucide/pencil-sparkles.svg")]
     public static partial SvgAsset PencilSparkles { get; }
+
+    [SvgAsset("assets/icons/lucide/face-angry.svg")]
+    public static partial SvgAsset FaceAngry { get; }
+
+    [SvgAsset("assets/icons/lucide/face-slightly-frowning.svg")]
+    public static partial SvgAsset FaceSlightlyFrowning { get; }
+
+    [SvgAsset("assets/icons/lucide/face-neutral.svg")]
+    public static partial SvgAsset FaceNeutral { get; }
+
+    [SvgAsset("assets/icons/lucide/face-slightly-smiling.svg")]
+    public static partial SvgAsset FaceSlightlySmiling { get; }
+
+    [SvgAsset("assets/icons/lucide/face-grinning.svg")]
+    public static partial SvgAsset FaceGrinning { get; }
 }

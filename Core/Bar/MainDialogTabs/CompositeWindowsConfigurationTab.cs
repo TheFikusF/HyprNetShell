@@ -16,6 +16,7 @@ internal sealed class CompositeWindowsConfigurationTab(
     TextInputCoordinator inputs) : IMainDialogTab
 {
     private readonly Dictionary<string, ModulesCommon.BoxState> _buttonStates = [];
+    private readonly TabBar _windowTabs = new(Direction.Vertical, width: 245);
     private readonly Dictionary<string, ActionButton> _buttons = [];
     private readonly ScrollbarNode.DragState _tabScrollbarDrag = new();
     private readonly TextInputCoordinator.Input _nameInput = inputs.Create(
@@ -103,41 +104,11 @@ internal sealed class CompositeWindowsConfigurationTab(
         ],
     };
 
-    private BoxNode BuildWindowList()
-    {
-        return new BoxNode(245) {
-            Direction = Direction.Vertical,
-            HorizontalAlignment = ItemsAlignment.Stretch,
-            Style = Style.Spacer,
-            Children = [.. configuration.Windows.Select(BuildWindowRow),
-                ActionButton.Build(_buttons, "new", "New window", StartNew, Icons.Add)],
-        };
-    }
-
-    private BoxNode BuildWindowRow(CompositeWindowDefinition window, int index)
-    {
-        var selected = !_isNew && index == _selectedIndex;
-        var state = _buttonStates.GetState("window-" + window.Id, ThemeManager.Current.Panel).UpdateColor(selected ? ThemeManager.Current.Active : ThemeManager.Current.Panel);
-        return new BoxNode {
-            Direction = Direction.Vertical,
-            IsHovered = state.Hovered,
-            OnClick = () => Select(index),
-            Style = ModulesCommon.ModuleStyle(state.Background) with {
-                Padding = 12,
-                BorderRadius = 8,
-                BorderWidth = selected ? ThemeManager.Current.Border.Width : 0,
-                Spacing = 3,
-            },
-            Children =
-            [
-                new TextNode(window.Name),
-                new TextNode(
-                    window.Hotkey.Length == 0 ? "No hotkey" : window.Hotkey,
-                    12,
-                    selected ? ThemeManager.Current.Text : ThemeManager.Current.Text.MutedColor),
-            ],
-        };
-    }
+    private BoxNode BuildWindowList() => _windowTabs.Build(
+        configuration.Windows.Select(window => new TabBar.Item(window.Id, window.Name,
+            Subtitle: window.Hotkey.Length == 0 ? "No hotkey" : window.Hotkey, SubtitleSize: 12)),
+        _isNew ? -1 : _selectedIndex, Select,
+        footer: ActionButton.Build(_buttons, "new", "New window", StartNew, Icons.Add));
 
     private Node BuildTabGrid()
     {
@@ -274,15 +245,10 @@ internal sealed class CompositeWindowsConfigurationTab(
     private BoxNode BuildActions() => new() {
         HorizontalAlignment = ItemsAlignment.End,
         Style = Style.Spacer,
-        Children =
+        OptionalChildren =
         [
-            ..(!_isNew
-                ? new[]
-                {
-                    ActionButton.Build(_buttons, "launch", "Launch", () => openWindow(tabs.Resolve(_tabs)), Icons.Play),
-                    ActionButton.Build(_buttons, "delete", "Delete", Delete, Icons.Delete),
-                }
-                : []),
+            !_isNew ? ActionButton.Build(_buttons, "launch", "Launch", () => openWindow(tabs.Resolve(_tabs)), Icons.Play) : null,
+            !_isNew ? ActionButton.Build(_buttons, "delete", "Delete", Delete, Icons.Delete) : null,
             ActionButton.Build(_buttons, "save", "Save", Save, Icons.Save,
                             style: ActionButton.ButtonStyle.Default with { Background = ThemeManager.Current.Active }),
         ],
@@ -338,6 +304,7 @@ internal sealed class CompositeWindowsConfigurationTab(
     private void Delete()
     {
         configuration.Delete(_id);
+        _windowTabs.Remove(_id);
         if (configuration.Windows.Count == 0)
         {
             StartNew();

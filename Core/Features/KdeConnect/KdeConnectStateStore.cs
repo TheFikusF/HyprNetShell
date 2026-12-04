@@ -18,19 +18,10 @@ internal sealed class KdeConnectStateStore : IDisposable
     private readonly string _notificationsPath;
     private readonly Dictionary<string, KdeConnectNotificationApp> _notificationApps = new(StringComparer.Ordinal);
 
-    internal string DeviceId
-    {
-        get;
-    }
-    internal string DeviceName
-    {
-        get;
-    }
+    internal string DeviceId { get; }
+    internal string DeviceName { get; }
     internal string DeviceType => "desktop";
-    internal X509Certificate2 Certificate
-    {
-        get;
-    }
+    internal X509Certificate2 Certificate { get; }
 
     internal KdeConnectStateStore()
     {

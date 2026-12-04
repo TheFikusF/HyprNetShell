@@ -100,7 +100,7 @@ internal sealed class SystemStatsModule(
 
         return new BoxNode(width, DIRECTION == Direction.Vertical
             ? 52 - (int)(ThemeManager.Current.Border.Width * 2)
-            : 18 + 6 * 2 + 3 * 2) {
+            : ModulesCommon.STANDARD_WIDGET_HEIGHT) {
             Direction = DIRECTION,
             VerticalAlignment = ItemsAlignment.Center,
             HorizontalAlignment = ItemsAlignment.Center,

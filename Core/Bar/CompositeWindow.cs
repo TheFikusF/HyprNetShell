@@ -1,4 +1,4 @@
-using HyprNetShell.GUI;
+
 using HyprNetShell.GUI.Layout;
 using HyprNetShell.GUI.Layout.Nodes;
 
@@ -6,52 +6,18 @@ using HyprNetShell.Core.Bar.Common;
 using HyprNetShell.Core.Bar.Dialogs;
 using HyprNetShell.Core.Bar.MainDialogTabs;
 
-using HyprNetShell.Rendering;
-using HyprNetShell.Rendering.Renderers;
-using HyprNetShell.Rendering.Primitives;
+
+
 
 namespace HyprNetShell.Core.Bar;
 
 internal sealed class CompositeWindow : IDialogWindow
 {
-    private class Tab : IMainDialogTab
-    {
-        private readonly IMainDialogTab _tab;
-        public ModulesCommon.BoxState BoxState { get; } = new();
-        public IMainDialogTab InternalTab => _tab;
-
-        public Tab(IMainDialogTab tab)
-        {
-            _tab = tab;
-        }
-
-        public string Id => _tab.Id;
-        public string Title => _tab.Title;
-        public SvgAsset Icon => _tab.Icon;
-        public bool HandleScroll => _tab.HandleScroll;
-
-        public void Activate() => _tab.Activate();
-
-        public bool HandleKey(DialogKey key) => _tab.HandleKey(key);
-
-        public void HandleTextInput(string text) => _tab.HandleTextInput(text);
-
-        public void HandleBackspace() => _tab.HandleBackspace();
-
-        public bool HandleEscape() => _tab.HandleEscape();
-
-        public void MoveSelection(SelectionDirection direction) => _tab.MoveSelection(direction);
-
-        public void ActivateSelection() => _tab.ActivateSelection();
-
-        public Node Draw() => _tab.Draw();
-    }
-
-    private Tab[] _tabs = [];
+    private readonly TabBar _tabBar = new(Direction.Horizontal, height: 46, hoverLighten: 0.12f);
     private readonly TextInputCoordinator _textInputs;
-
     private readonly IReadOnlyDictionary<DialogKey, Action> _actions;
 
+    private IMainDialogTab[] _tabs = [];
     private int _activeTabIndex;
     private IMainDialogTab ActiveTab => _tabs[_activeTabIndex];
 
@@ -76,7 +42,8 @@ internal sealed class CompositeWindow : IDialogWindow
             DeactivateTab();
         }
 
-        _tabs = [.. tabs.Select(tab => new Tab(tab))];
+        _tabs = [.. tabs];
+        _tabBar.Reset();
         _activeTabIndex = 0;
     }
 
@@ -144,36 +111,12 @@ internal sealed class CompositeWindow : IDialogWindow
         HorizontalAlignment = ItemsAlignment.Stretch,
         VerticalAlignment = ItemsAlignment.Start,
         Style = ModulesCommon.PopupStyle() with { Padding = 24, Spacing = 16 },
-        Children = [BuildTabs(), ActiveTab.Draw()],
+        Children =
+        [
+            _tabBar.Build(_tabs.Select(tab => new TabBar.Item(tab.Id, tab.Title, tab.Icon)), _activeTabIndex, SelectTab),
+            ActiveTab.Draw(),
+        ],
     };
-
-    private BoxNode BuildTabs() => new(height: 46) {
-        HorizontalAlignment = ItemsAlignment.Stretch,
-        VerticalAlignment = ItemsAlignment.Stretch,
-        Style = Style.Spacer,
-        Children = [.. _tabs.Select(BuildTab)],
-    };
-
-    private Node BuildTab(Tab tab)
-    {
-        var index = Array.IndexOf(_tabs, tab);
-        var normal = index == _activeTabIndex ? ThemeManager.Current.Active : ThemeManager.Current.Panel;
-        var target = tab.BoxState.Hovered ? Color.Lighten(normal, index == _activeTabIndex ? 0.18f : 0.12f) : normal;
-        tab.BoxState.Background = Color.LerpSmooth(tab.BoxState.Background, target, 18.0f, Renderer.DeltaTime);
-
-        return new BoxNode {
-            HorizontalAlignment = ItemsAlignment.Center,
-            VerticalAlignment = ItemsAlignment.Center,
-            OnClick = () => SelectTab(index),
-            IsHovered = tab.BoxState.Hovered,
-            Style = ModulesCommon.ModuleStyle(tab.BoxState.Background) with {
-                Spacing = 8,
-                BorderRadius = 8,
-                BorderWidth = index == _activeTabIndex ? ThemeManager.Current.Border.Width : 0,
-            },
-            Children = [new ImageNode(tab.Icon, 18, 18, ThemeManager.Current.Text), new TextNode(tab.Title, 15)],
-        };
-    }
 
     private void SelectTab(int index)
     {
@@ -184,7 +127,7 @@ internal sealed class CompositeWindow : IDialogWindow
 
     private void DeactivateTab()
     {
-        if (_tabs[_activeTabIndex].InternalTab is AuthenticatorTab authenticator)
+        if (ActiveTab is AuthenticatorTab authenticator)
         {
             authenticator.Lock();
         }

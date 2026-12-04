@@ -54,40 +54,16 @@ public class TextNode : Node, IWidthBoundNode
         }
     }
 
-    private string Text
-    {
-        get;
-    }
-    private float FontSize
-    {
-        get;
-    }
-    private Color Color
-    {
-        get;
-    }
+    private string Text { get; }
+    private float FontSize { get; }
+    private Color Color { get; }
     private int LineHeight => (int)MathF.Ceiling(FontSize);
 
-    public int? MaxWidth
-    {
-        get; init;
-    }
-    public TextWrapping Wrapping
-    {
-        get; init;
-    }
-    public int? MaxLines
-    {
-        get; init;
-    }
-    public Color? ShadowColor
-    {
-        get; init;
-    }
-    public float ShadowDistance
-    {
-        get; init;
-    }
+    public int? MaxWidth { get; init; }
+    public TextWrapping Wrapping { get; init; }
+    public int? MaxLines { get; init; }
+    public Color? ShadowColor { get; init; }
+    public float ShadowDistance { get; init; }
     public bool AcceptsWidthBound => true;
 
     private int? EffectiveMaxWidth => (MaxWidth, _parentMaxWidth) switch {

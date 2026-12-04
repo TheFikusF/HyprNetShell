@@ -16,6 +16,7 @@ using HyprNetShell.Core.Models;
 using HyprNetShell.Core.Overview;
 using HyprNetShell.Core.Platform;
 using HyprNetShell.Core.Services;
+using HyprNetShell.GUI;
 using HyprNetShell.Rendering;
 using HyprNetShell.Native.Interop.Authorization;
 
@@ -49,6 +50,7 @@ public sealed class StatusBarServices : IDisposable
         }
     }
 
+
     private static readonly TimeSpan FastSampleInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan TrayRefreshInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan AudioFallbackInterval = TimeSpan.FromSeconds(5);
@@ -74,7 +76,7 @@ public sealed class StatusBarServices : IDisposable
     internal TabsService Tabs { get; }
     internal CompositeWindowConfiguration CompositeWindowConfiguration { get; }
     internal CompositeWindowService CompositeWindows { get; }
-    internal IHyprctl Hyprctl { get; }
+    internal Hyprctl Hyprctl { get; }
     internal HyprlandService Hyprland { get; }
     internal UrlLauncher UrlLauncher { get; }
 
@@ -114,11 +116,16 @@ public sealed class StatusBarServices : IDisposable
     public IWindowThumbnailService WindowThumbnails { get; }
 
     public OverviewController Overview { get; }
+    public int? CornerRadius => Hyprland.CornerRadius;
+    internal int? HyprlandBorderWidth => Hyprland.BorderWidth;
+    internal bool ScreenCornersEnabled => AppConfigurationStore.Shared.Snapshot.Visuals?.ScreenCornersEnabled != false;
+
 
     public StatusBarServices(IWindowThumbnailBackend? windowThumbnailBackend = null,
         Func<byte[], CancellationToken, Task<bool>>? copySensitive = null,
         DesktopAuthorization? authorization = null)
     {
+
         WindowThumbnails = new WindowThumbnailService(windowThumbnailBackend);
         History = new HistoryStore();
         Hyprctl = new Hyprctl();
@@ -227,8 +234,7 @@ public sealed class StatusBarServices : IDisposable
         try
         {
             await using (var source = File.OpenRead(path))
-            await using (var destination = new FileStream(copy, new FileStreamOptions
-            {
+            await using (var destination = new FileStream(copy, new FileStreamOptions {
                 Mode = FileMode.CreateNew,
                 Access = FileAccess.Write,
                 UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
@@ -286,6 +292,12 @@ public sealed class StatusBarServices : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ClockTools.Tick();
+        var theme = ThemeManager.Current;
+        if (HyprlandBorderWidth is { } width && theme.Border.Width != width)
+        {
+            ThemeManager.Current = theme with { Border = theme.Border with { Width = width } };
+        }
+
         CheckConnectionNotifications();
         DeviceBatteries.Refresh();
         if (_refreshTask is { IsCompleted: false })
@@ -400,6 +412,40 @@ public sealed class StatusBarServices : IDisposable
                 "StatusBar",
                 $"{scheduled.Service.GetType().Name} refresh timed out; keeping existing service state");
         }
+    }
+
+    public int GetScreenCornerRadius(string outputName)
+    {
+        var radius = CornerRadius.GetValueOrDefault();
+        if (!ScreenCornersEnabled || radius <= 0)
+        {
+            return 0;
+        }
+
+        var snapshot = Hyprland.Snapshot;
+        var monitor = snapshot.MonitorWorkspaces.FirstOrDefault(monitor => monitor.Name == outputName);
+        return monitor is not null && !snapshot.Windows.Any(window => window.IsFullscreen &&
+            window.WorkspaceId != 0 && (window.WorkspaceId == monitor.ActiveWorkspaceId ||
+                                        window.WorkspaceId == monitor.SpecialWorkspaceId))
+            ? radius : 0;
+    }
+
+    internal Task<bool> SetCornerRadiusAsync(int radius) =>
+        SetHyprlandAppearanceAsync(Hyprctl.SetCornerRadiusAsync(radius, _lifetime.Token));
+
+    internal Task<bool> SetHyprlandBorderWidthAsync(int width) =>
+        SetHyprlandAppearanceAsync(Hyprctl.SetBorderWidthAsync(width, _lifetime.Token));
+
+
+    private async Task<bool> SetHyprlandAppearanceAsync(Task<bool> update)
+    {
+        if (!await update)
+        {
+            return false;
+        }
+
+        Hyprland.RefreshAppearance();
+        return true;
     }
 
     public void Dispose()

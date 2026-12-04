@@ -22,18 +22,9 @@ internal sealed class KdeConnectChannel : IDisposable
     private readonly IPAddress _peerAddress;
     private int _disposed;
 
-    internal KdeConnectIdentity RemoteIdentity
-    {
-        get;
-    }
-    internal byte[] RemoteCertificateDer
-    {
-        get;
-    }
-    internal bool IsOutbound
-    {
-        get;
-    }
+    internal KdeConnectIdentity RemoteIdentity { get; }
+    internal byte[] RemoteCertificateDer { get; }
+    internal bool IsOutbound { get; }
     internal Task Completion { get; private set; } = Task.CompletedTask;
 
     private KdeConnectChannel(

@@ -32,16 +32,10 @@ public sealed class DropdownNode : Node
     private bool _alignSelectedOption;
     private int _firstVisibleOption;
 
-    public override int Width
-    {
-        get;
-    }
+    public override int Width { get; }
     public override int Height => TRIGGER_HEIGHT;
 
-    public int SelectedIndex
-    {
-        get; set;
-    }
+    public int SelectedIndex { get; set; }
     public float FontSize { get; init; } = ThemeManager.Current.Text.Size;
     public Color BackgroundColor { get; init; } = Color.FromRgb(31, 35, 44, 0.9f);
     public Color HoverColor { get; init; } = Color.FromRgb(65, 69, 78, 0.95f);
@@ -49,7 +43,7 @@ public sealed class DropdownNode : Node
     public Color BorderColor { get; init; } = ThemeManager.Current.Border.Color;
     public Color TextColor { get; init; } = ThemeManager.Current.Text.Color;
     public Color PopupBackgroundColor { get; init; } = Color.FromRgb(0, 0, 0, 0.85f);
-    public float BorderWidth { get; init; } = 1.0f;
+    public float BorderWidth { get; init; } = ThemeManager.Current.Border.Width;
     public float BorderRadius { get; init; } = 8.0f;
 
     public DropdownNode(

@@ -19,15 +19,9 @@ public abstract class ShaderProgram : IDisposable
 {
     private bool _disposed;
 
-    protected GL Gl
-    {
-        get;
-    }
+    protected GL Gl { get; }
 
-    public uint Id
-    {
-        get;
-    }
+    public uint Id { get; }
 
     protected ShaderProgram(GL gl, string vertex, string fragment, string label)
     {

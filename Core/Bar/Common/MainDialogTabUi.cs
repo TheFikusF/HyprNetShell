@@ -8,11 +8,18 @@ namespace HyprNetShell.Core.Bar.Common;
 
 internal static class MainDialogTabUi
 {
-    public static Node BuildSectionHeader(string title, string status) => new BoxNode(new Style { Spacing = 12 }, ItemsAlignment.Spread, ItemsAlignment.Center)
+    public static Node BuildSectionHeader(string title, string status, Node? trailing = null)
     {
-        new TextNode(title, 22),
-        new TextNode(status, color: ThemeManager.Current.Text.MutedColor),
-    };
+        var statusText = new TextNode(status, color: ThemeManager.Current.Text.MutedColor);
+        Node end = trailing is null ? statusText : new BoxNode {
+            VerticalAlignment = ItemsAlignment.Center,
+            Style = Style.Spacer,
+            Children = [statusText, trailing],
+        };
+        return new BoxNode(new Style { Spacing = 12 }, ItemsAlignment.Spread, ItemsAlignment.Center) {
+            Children = [new TextNode(title, 22), end],
+        };
+    }
 
     public static ActionButton.ButtonStyle ButtonStyle => ActionButton.ButtonStyle.Default with {
         DisabledOpacity = 1,

@@ -1,6 +1,7 @@
 using HyprNetShell.GUI;
 using HyprNetShell.Core.Assets;
 using HyprNetShell.Core.Bar.Common;
+using HyprNetShell.Core.Configuration;
 using HyprNetShell.Core.Features.System;
 using HyprNetShell.Core.Models;
 using HyprNetShell.GUI.Layout;
@@ -120,7 +121,12 @@ internal sealed class BatteryModule : IDrawableModule, IDisposable
         var cordStep = battery.IsPluggedIn ? Renderer.DeltaTime : -Renderer.DeltaTime;
         _cordProgress = Math.Clamp(_cordProgress + cordStep / 0.4f, 0f, 1f);
         var devices = _deviceBatteries.Snapshot;
-        return _node.Draw([BuildStateModule(battery)], () => BuildPopup(battery, devices));
+        var widget = AppConfigurationStore.Shared.Snapshot.Visuals?.FancyBattery != false
+            ? BuildStateModule(battery)
+            : ModulesCommon.BuildTextWithIcon(
+                battery.IsCharging ? Icons.BatteryCharging : BatteryLevelIcon(battery.Percentage),
+                $"{battery.Percentage}%", style: ModulesCommon.ModuleStyle(ThemeManager.Current.Panel));
+        return _node.Draw([widget], () => BuildPopup(battery, devices));
     }
 
     public void Dispose()

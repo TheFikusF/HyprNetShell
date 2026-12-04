@@ -13,14 +13,8 @@ public class MarqueeTextNode : Node
     private readonly Color _color;
     private readonly int _visibleCharacters;
 
-    public Color? ShadowColor
-    {
-        get; init;
-    }
-    public float ShadowDistance
-    {
-        get; init;
-    }
+    public Color? ShadowColor { get; init; }
+    public float ShadowDistance { get; init; }
 
     public override int Width => (int)MathF.Ceiling(Layout.Renderer.MeasureText(VisibleText(), _fontSize) + Style.Padding.Left + Style.Padding.Right);
     public override int Height => (int)MathF.Ceiling(_fontSize + Style.Padding.Top + Style.Padding.Bottom);

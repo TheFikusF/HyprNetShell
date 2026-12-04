@@ -198,17 +198,15 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
         {
             new BoxNode(Style.Spacer, ItemsAlignment.Spread, ItemsAlignment.Center)
             {
-                Children =
+                OptionalChildren =
                 [
                     MainDialogTabUi.BuildSectionHeader(
                         Title,
                         _service.IsBusy ? "Working…" : _service.Status),
-                    ..(!_service.IsBusy && _service.Status != "Ready." && _service.Status != "Not loaded."
-                        ? new[] { ActionButton.Build(_buttons, "retry", "Retry", () => StartOperation(_service.LoadAsync), Icons.Reboot) }
-                        : Array.Empty<Node>()),
-                    ..(!_importMode
-                        ? new[] { ActionButton.Build(_buttons, "import-toggle", "Import account", () => SetImportMode(true), Icons.Add) }
-                        : Array.Empty<Node>()),
+                    !_service.IsBusy && _service.Status != "Ready." && _service.Status != "Not loaded."
+                        ? ActionButton.Build(_buttons, "retry", "Retry", () => StartOperation(_service.LoadAsync), Icons.Reboot)
+                        : null,
+                    !_importMode ? ActionButton.Build(_buttons, "import-toggle", "Import account", () => SetImportMode(true), Icons.Add) : null,
                 ],
             },
         };
@@ -314,7 +312,7 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
                 BorderWidth = selected ? ThemeManager.Current.Border.Width : 0,
                 Spacing = 8,
             },
-            Children =
+            OptionalChildren =
             [
                 new BoxNode(Style.Spacer)
                 {
@@ -332,11 +330,11 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
                     _selectedIndex = index;
                     ActivateSelection();
                 }, Icons.Clipboard, !CodeCopy.IsBusy(account.Id) && !CodeCopy.CanRetry(account.Id)),
-                ..(account.Type == "hotp" && CodeCopy.CanRetry(account.Id)
-                    ? new[] { ActionButton.Build(_buttons, $"retry-copy-{account.Id}", "Retry copy",
-                        () => _ = CopyAccountAsync(account, retry: true), Icons.Clipboard, !CodeCopy.IsBusy(account.Id)) }
-                    : Array.Empty<Node>()),
-                ..(account.Type == "totp" ? new[] { BuildCountdown(account) } : Array.Empty<Node>()),
+                account.Type == "hotp" && CodeCopy.CanRetry(account.Id)
+                    ? ActionButton.Build(_buttons, $"retry-copy-{account.Id}", "Retry copy",
+                        () => _ = CopyAccountAsync(account, retry: true), Icons.Clipboard, !CodeCopy.IsBusy(account.Id))
+                    : null,
+                account.Type == "totp" ? BuildCountdown(account) : null,
                 removeButton.Build(Icons.Delete, selected || state.Hovered.Value,
                     () => StartOperation(() => _service.RemoveAsync(account.Id)), !_service.IsBusy),
             ],

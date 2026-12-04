@@ -7,7 +7,6 @@ using HyprNetShell.GUI.Helpers;
 using HyprNetShell.GUI.Layout;
 using HyprNetShell.GUI.Layout.Nodes;
 using HyprNetShell.Rendering;
-using HyprNetShell.Rendering.Primitives;
 
 namespace HyprNetShell.Core.Bar.MainDialogTabs;
 
@@ -18,12 +17,9 @@ internal sealed class ConfigurationTab(
     FileChooserPopup fileChooser) : IMainDialogTab
 {
     private readonly Ref<float> _slideshowSwitchAnimation = new(wallpapers.SlideshowEnabled ? 1.0f : 0.0f);
-    private readonly ModulesCommon.BoxState _decreaseState = new();
-    private readonly ModulesCommon.BoxState _increaseState = new();
-    private readonly ModulesCommon.BoxState _notificationDecreaseState = new();
-    private readonly ModulesCommon.BoxState _notificationIncreaseState = new();
-    private readonly ModulesCommon.BoxState _clipboardDecreaseState = new();
-    private readonly ModulesCommon.BoxState _clipboardIncreaseState = new();
+    private readonly StepperButtons _durationButtons = new(() => wallpapers.DurationMinutes, wallpapers.SetDurationMinutes, 1);
+    private readonly StepperButtons _notificationButtons = new(() => history.NotificationLimit, history.SetNotificationLimit, HistoryStore.LIMIT_STEP);
+    private readonly StepperButtons _clipboardButtons = new(() => history.ClipboardLimit, history.SetClipboardLimit, HistoryStore.LIMIT_STEP);
     private readonly PathInput _wallpaperDirectoryInput = new(inputs, fileChooser, inputs.Create(
         "Wallpaper directory",
         wallpapers.WallpaperDirectory,
@@ -40,13 +36,9 @@ internal sealed class ConfigurationTab(
         _wallpaperDirectoryInput.SetValue(wallpapers.WallpaperDirectory);
     }
 
-    public void MoveSelection(SelectionDirection direction)
-    {
-    }
+    public void MoveSelection(SelectionDirection direction) { }
 
-    public void ActivateSelection()
-    {
-    }
+    public void ActivateSelection() { }
 
     public Node Draw() => new BoxNode {
         Direction = Direction.Vertical,
@@ -59,40 +51,31 @@ internal sealed class ConfigurationTab(
             BuildDurationControl(),
             _wallpaperDirectoryInput.Build(),
             MainDialogTabUi.BuildSectionHeader("History settings", "Saved automatically"),
-            BuildHistoryControl(
-                "Notification history",
-                "Maximum saved notifications",
-                history.NotificationLimit,
-                history.SetNotificationLimit,
-                _notificationDecreaseState,
-                _notificationIncreaseState),
-            BuildHistoryControl(
-                "Clipboard history",
-                "Maximum saved clipboard entries",
-                history.ClipboardLimit,
-                history.SetClipboardLimit,
-                _clipboardDecreaseState,
-                _clipboardIncreaseState),
+            BuildHistoryControl("Notification history", "Maximum saved notifications",
+                history.NotificationLimit, _notificationButtons),
+            BuildHistoryControl("Clipboard history", "Maximum saved clipboard entries",
+                history.ClipboardLimit, _clipboardButtons),
         ],
+    };
+
+    private static Style FieldStyle() => ModulesCommon.ModuleStyle(ThemeManager.Current.Panel) with {
+        Padding = TextInputCoordinator.FIELD_PADDING,
+        BorderRadius = 8,
+        BorderWidth = 0,
     };
 
     private BoxNode BuildSlideshowToggle()
     {
         var enabled = wallpapers.SlideshowEnabled;
-        return new(height: 64) {
+        return new BoxNode {
             HorizontalAlignment = ItemsAlignment.Spread,
             VerticalAlignment = ItemsAlignment.Center,
             OnClick = () => wallpapers.SetSlideshowEnabled(!enabled),
-            Style = ModulesCommon.ModuleStyle(ThemeManager.Current.Panel) with {
-                Padding = new Insets(18, 0),
-                BorderRadius = 8,
-                BorderWidth = 0,
-            },
+            Style = FieldStyle(),
             Children =
             [
                 new TextNode("Wallpaper slideshow", 16),
-                new SwitchNode(enabled, _slideshowSwitchAnimation)
-                {
+                new SwitchNode(enabled, _slideshowSwitchAnimation) {
                     OffTrackColor = ThemeManager.Current.Text.MutedColor,
                     OnTrackColor = ThemeManager.Current.Active,
                     KnobColor = ThemeManager.Current.Text,
@@ -104,122 +87,31 @@ internal sealed class ConfigurationTab(
     private BoxNode BuildDurationControl()
     {
         var duration = wallpapers.DurationMinutes;
-        return new(height: 78) {
-            HorizontalAlignment = ItemsAlignment.Spread,
-            VerticalAlignment = ItemsAlignment.Center,
-            Style = ModulesCommon.ModuleStyle(ThemeManager.Current.Panel) with {
-                Padding = new Insets(18, 0),
-                BorderRadius = 8,
-                BorderWidth = 0,
-            },
-            Children =
-            [
-                new BoxNode
-                {
-                    Direction = Direction.Vertical,
-                    Style = new Style { Spacing = 4 },
-                    Children =
-                    [
-                        new TextNode("Slideshow duration", 16),
-                        new TextNode("Time between wallpaper changes", color: ThemeManager.Current.Text.MutedColor),
-                    ],
-                },
-                new BoxNode
-                {
-                    VerticalAlignment = ItemsAlignment.Center,
-                    Style = Style.Spacer,
-                    Children =
-                    [
-                        BuildDurationButton("-", -1, _decreaseState),
-                        new BoxNode(92, 34)
-                        {
-                            HorizontalAlignment = ItemsAlignment.Center,
-                            VerticalAlignment = ItemsAlignment.Center,
-                            Children = [new TextNode($"{duration} min", 16)],
-                        },
-                        BuildDurationButton("+", 1, _increaseState),
-                    ],
-                },
-            ],
-        };
+        return BuildStepperField("Slideshow duration", "Time between wallpaper changes", $"{duration} min",
+            _durationButtons.Build(WallpaperModuleService.MINIMUM_DURATION_MINUTES, WallpaperModuleService.MAXIMUM_DURATION_MINUTES));
     }
 
-    private BoxNode BuildHistoryControl(
-        string title,
-        string description,
-        int value,
-        Action<int> setValue,
-        ModulesCommon.BoxState decreaseState,
-        ModulesCommon.BoxState increaseState) => new(height: 78) {
-            HorizontalAlignment = ItemsAlignment.Spread,
-            VerticalAlignment = ItemsAlignment.Center,
-            Style = ModulesCommon.ModuleStyle(ThemeManager.Current.Panel) with {
-                Padding = new Insets(18, 0),
-                BorderRadius = 8,
-                BorderWidth = 0,
-            },
-            Children =
+    private static BoxNode BuildHistoryControl(string title, string description, int value, StepperButtons buttons) =>
+        BuildStepperField(title, description, value.ToString(), buttons.Build(HistoryStore.MINIMUM_LIMIT, HistoryStore.MAXIMUM_LIMIT));
+
+    private static BoxNode BuildStepperField(string title, string description, string value, BoxNode buttons) => new() {
+        HorizontalAlignment = ItemsAlignment.Stretch,
+        VerticalAlignment = ItemsAlignment.Center,
+        Style = FieldStyle() with { Spacing = 8 },
+        Children =
         [
-            new BoxNode
-            {
+            new BoxNode {
+                Flex = 1,
                 Direction = Direction.Vertical,
-                Style = new Style { Spacing = 4 },
+                Style = new Style { Spacing = 5 },
                 Children =
                 [
                     new TextNode(title, 16),
                     new TextNode(description, color: ThemeManager.Current.Text.MutedColor),
                 ],
             },
-            new BoxNode
-            {
-                VerticalAlignment = ItemsAlignment.Center,
-                Style = Style.Spacer,
-                Children =
-                [
-                    BuildValueButton("-", () => setValue(value - HistoryStore.LIMIT_STEP), decreaseState),
-                    new BoxNode(92, 34)
-                    {
-                        HorizontalAlignment = ItemsAlignment.Center,
-                        VerticalAlignment = ItemsAlignment.Center,
-                        Children = [new TextNode(value.ToString(), 16)],
-                    },
-                    BuildValueButton("+", () => setValue(value + HistoryStore.LIMIT_STEP), increaseState),
-                ],
-            },
+            new TextNode(value, 16) { Flex = 0 },
+            buttons,
         ],
-        };
-
-    private BoxNode BuildValueButton(string label, Action onClick, ModulesCommon.BoxState buttonState)
-    {
-        var state = buttonState.UpdateColor(ThemeManager.Current.Text.MutedColor);
-        return new BoxNode(38, 34) {
-            HorizontalAlignment = ItemsAlignment.Center,
-            VerticalAlignment = ItemsAlignment.Center,
-            OnClick = onClick,
-            IsHovered = state.Hovered,
-            Style = ModulesCommon.ModuleStyle(state.Background) with {
-                Padding = 0,
-                BorderRadius = 8,
-                BorderWidth = 0,
-            },
-            Children = [new TextNode(label, 20)],
-        };
-    }
-
-    private BoxNode BuildDurationButton(string label, int delta, ModulesCommon.BoxState buttonState)
-    {
-        var state = buttonState.UpdateColor(ThemeManager.Current.Text.MutedColor);
-        return new(38, 34) {
-            HorizontalAlignment = ItemsAlignment.Center,
-            VerticalAlignment = ItemsAlignment.Center,
-            OnClick = () => wallpapers.SetDurationMinutes(wallpapers.DurationMinutes + delta),
-            IsHovered = state.Hovered,
-            Style = ModulesCommon.ModuleStyle(state.Background) with {
-                Padding = 0,
-                BorderRadius = 8,
-                BorderWidth = 0,
-            },
-            Children = [new TextNode(label, 20)],
-        };
-    }
+    };
 }

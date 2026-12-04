@@ -91,8 +91,7 @@ public sealed class AppChooserPopup
             }
 
             UpdateChoices();
-            return new BoxNode(900)
-            {
+            return new BoxNode(900) {
                 Direction = Direction.Vertical,
                 HorizontalAlignment = ItemsAlignment.Stretch,
                 Style = ModulesCommon.PopupStyle() with { Padding = 24, Spacing = 8 },

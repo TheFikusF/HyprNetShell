@@ -12,10 +12,7 @@ public sealed class SvgAsset
 {
     private readonly byte[] _source;
 
-    public string Path
-    {
-        get;
-    }
+    public string Path { get; }
 
     public SvgAsset(string path, string base64Source)
     {

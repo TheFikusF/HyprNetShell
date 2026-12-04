@@ -8,10 +8,7 @@ namespace HyprNetShell.Core.Overview;
 internal sealed record OverviewPreview(string Address, string Title, string Subtitle, int WorkspaceId,
     Rect Bounds, string? IconPath, int WindowWidth, int WindowHeight)
 {
-    public WindowThumbnailFrame? Frame
-    {
-        get; set;
-    }
+    public WindowThumbnailFrame? Frame { get; set; }
 
     public Dictionary<DialogKey, string> Neighbors { get; } = [];
 }

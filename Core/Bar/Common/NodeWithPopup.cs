@@ -16,10 +16,7 @@ public class NodeWithPopup
     private float _popupOpacity = 0f;
 
     public int TopOffset { get; init; } = 33;
-    public ItemsAlignment HorizontalAlignment
-    {
-        get; init;
-    }
+    public ItemsAlignment HorizontalAlignment { get; init; }
     public Func<bool, bool> GetShouldShowPopup { get; init; } = hovered => hovered;
 
     private readonly Ref<bool> _hovered = new();

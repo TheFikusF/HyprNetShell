@@ -31,7 +31,7 @@ internal enum DialogKey
 }
 
 internal readonly record struct DialogInput(DialogKey Key, string Text, float ScrollDelta, bool ControlPressed,
-    bool ShiftPressed = false);
+    bool ShiftPressed = false, int? ShortcutNumber = null);
 
 internal enum DialogInputResult
 {
@@ -276,15 +276,16 @@ public sealed class DialogService : IDisposable
             return;
         }
 
+        var shortcutNumber = controlPressed && pressedKey is >= 2 and <= 11 ? pressedKey - 1 : (int?)null;
         var input = new DialogInput(ToDialogKey(pressedKey, textInput), textInput, scrollDelta, controlPressed,
-                    shiftPressed);
+            shiftPressed, shortcutNumber);
         if (state.Window.HandleInput(input) == DialogInputResult.Close && _priorityWindow is null)
         {
             Close();
         }
     }
 
-    public Node Draw()
+    public Node Draw(int? cornerRadius = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (DisplayedWindow is not { } state)
@@ -299,6 +300,11 @@ public sealed class DialogService : IDisposable
         }
 
         var content = state.Window.Draw();
+        if (cornerRadius is { } radius)
+        {
+            content.Style = content.Style with { BorderRadius = radius };
+        }
+
         content.Opacity *= state.Opacity;
         return content;
     }

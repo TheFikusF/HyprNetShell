@@ -56,30 +56,12 @@ public class TetrisGame
     {
         get; private set;
     }
-    internal IRotationSystem RotationSystem
-    {
-        get;
-    }
-    internal IRandomGenerator RandomGenerator
-    {
-        get;
-    }
-    internal TetrisQueue PieceQueue
-    {
-        get;
-    }
-    internal Timer GravityTimer
-    {
-        get;
-    }
-    internal Timer LockTimer
-    {
-        get;
-    }
-    internal Timer AfterClearTimer
-    {
-        get;
-    }
+    internal IRotationSystem RotationSystem { get; }
+    internal IRandomGenerator RandomGenerator { get; }
+    internal TetrisQueue PieceQueue { get; }
+    internal Timer GravityTimer { get; }
+    internal Timer LockTimer { get; }
+    internal Timer AfterClearTimer { get; }
 
     /// <summary>The visual origin used when a queued piece enters the board, in board-space cells.</summary>
     public Vector2 NextSpawnPosition { get; set; } = new(BOARD_WIDTH + 3f, BOARD_HEIGHT - 3f);

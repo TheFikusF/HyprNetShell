@@ -16,10 +16,7 @@ internal sealed class DictionaryService
         },
     };
 
-    internal string TranslationLanguage
-    {
-        get;
-    }
+    internal string TranslationLanguage { get; }
 
     internal DictionaryService()
     {

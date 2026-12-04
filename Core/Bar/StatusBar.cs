@@ -2,6 +2,7 @@ using HyprNetShell.Core.Bar.Common;
 using HyprNetShell.Core.Bar.Modules;
 using HyprNetShell.Core.Bar.Modules.CenterWidgets;
 using HyprNetShell.Core.Features.System;
+using HyprNetShell.GUI;
 using HyprNetShell.GUI.Layout;
 using HyprNetShell.GUI.Layout.Nodes;
 using HyprNetShell.Rendering;
@@ -27,6 +28,16 @@ public sealed class StatusBar : IDisposable
     private readonly Insets _layoutInsets = new(6, 6, 0, 6);
     private readonly ICollection<IDrawableModule> _leftModules;
     private readonly ICollection<IDrawableModule> _rightModules;
+
+    public int ScreenCornerOutset
+    {
+        get
+        {
+            var topInset = _layoutInsets.Top + MathF.Max(0,
+                (_barHeight - _layoutInsets.Top - _layoutInsets.Bottom - GetEdgeWidgetHeight()) / 2);
+            return (int)MathF.Ceiling(MathF.Max(topInset, MathF.Max(_layoutInsets.Left, _layoutInsets.Right)));
+        }
+    }
 
     public StatusBar(StatusBarServices services, IRenderApi renderer, int barHeight, Func<string> getOutputName)
     {
@@ -58,18 +69,26 @@ public sealed class StatusBar : IDisposable
         _batteryModule = new BatteryModule(
             services.Battery,
             services.DeviceBatteries, _popupCoordinator);
-        var musicModule = new MusicModule(services.Music, _popupCoordinator);
+        var musicModule = new MusicModule(services.Music, GetEdgeWidgetHeight, _popupCoordinator);
         var trayModule = new TrayModule(services.Tray, _popupCoordinator);
+
+        float GetCornerRadius() => services.CornerRadius ?? 0;
+
         var powerModule = new PowerModule(
             services.Dialogs,
             trayModule,
             services.Hyprctl,
-            services.RequestLockScreen, _popupCoordinator);
+            services.RequestLockScreen,
+            GetEdgeWidgetHeight,
+            GetCornerRadius,
+            _popupCoordinator);
         var workspacesModule = new WorkspacesModule(
             services.Hyprland,
             services.Hyprctl,
             getOutputName,
             () => languageModule.IsShown,
+            GetEdgeWidgetHeight,
+            GetCornerRadius,
             _popupCoordinator);
 
         var weatherWidget = new WeatherWidget(services.Weather);
@@ -110,6 +129,8 @@ public sealed class StatusBar : IDisposable
             _popupCoordinator.EndFrame();
         }
     }
+
+    private int GetEdgeWidgetHeight() => _barHeight - (int)(ThemeManager.Current.Border.Width * 2);
 
     private static BoxNode DrawSide(IEnumerable<IDrawableModule> modules) => new() {
         Direction = Direction.Horizontal,

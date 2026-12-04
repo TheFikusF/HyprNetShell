@@ -80,15 +80,13 @@ internal abstract class PortalPopupWindow : ITransientDialogWindow
     protected static Node Label(string text, int? size = null, int maxWidth = TEXT_WIDTH) =>
         new TextNode(SafeText(text), size, maxWidth: maxWidth, wrapping: TextWrapping.Wrap);
 
-    protected static Node Row(params Node[] children) => new BoxNode
-    {
+    protected static Node Row(params Node[] children) => new BoxNode {
         Style = Style.Spacer,
         VerticalAlignment = ItemsAlignment.Center,
         Children = children,
     };
 
-    protected static Node Panel(ICollection<Node> children) => new BoxNode(WIDTH)
-    {
+    protected static Node Panel(ICollection<Node> children) => new BoxNode(WIDTH) {
         Direction = Direction.Vertical,
         HorizontalAlignment = ItemsAlignment.Center,
         VerticalAlignment = ItemsAlignment.Center,

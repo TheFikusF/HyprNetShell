@@ -13,10 +13,13 @@ public sealed record WindowSummary(
     string Title,
     string Identifier = "",
     int Width = 0,
-    int Height = 0);
+    int Height = 0,
+    int WorkspaceId = 0,
+    bool IsFullscreen = false);
 
 public sealed record MonitorWorkspaceSnapshot(
     string Name,
     bool Current,
     int ActiveWorkspaceId,
-    IReadOnlyList<WorkspaceSnapshot> Workspaces);
+    IReadOnlyList<WorkspaceSnapshot> Workspaces,
+    int SpecialWorkspaceId = 0);

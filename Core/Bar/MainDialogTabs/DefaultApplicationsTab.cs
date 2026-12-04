@@ -65,8 +65,7 @@ internal sealed class DefaultApplicationsTab(AppChooserPopup chooser) : IMainDia
         }
 
         var category = Categories[_selected];
-        chooser.ShowInDialog(new PortalRequest
-        {
+        chooser.ShowInDialog(new PortalRequest {
             Operation = "ChooseApplication",
             AppId = "HyprNetShell",
             Title = $"Default {category.Title.ToLowerInvariant()}",
@@ -89,8 +88,7 @@ internal sealed class DefaultApplicationsTab(AppChooserPopup chooser) : IMainDia
         var status = _status ?? (_associations?[_selected].CandidateIds.Length == 0
             ? "No installed app is registered for all the listed types in this category."
             : null);
-        return new BoxNode(new Style { Spacing = 8 })
-        {
+        return new BoxNode(new Style { Spacing = 8 }) {
             Direction = Direction.Vertical,
             HorizontalAlignment = ItemsAlignment.Stretch,
             Children =
@@ -112,15 +110,13 @@ internal sealed class DefaultApplicationsTab(AppChooserPopup chooser) : IMainDia
                 ? ThemeManager.Current.Active
                 : ThemeManager.Current.Panel);
 
-        var defaultName = current switch
-        {
+        var defaultName = current switch {
             null => "—",
             { Mixed: true } => "Different apps by type",
             { CurrentName: { } name } => DisplayPreview.Bound(name),
             _ => "No default set",
         };
-        return new BoxNode(height: 52)
-        {
+        return new BoxNode(height: 52) {
             HorizontalAlignment = ItemsAlignment.Stretch,
             VerticalAlignment = ItemsAlignment.Center,
             IsHovered = state.Hovered,
@@ -129,8 +125,7 @@ internal sealed class DefaultApplicationsTab(AppChooserPopup chooser) : IMainDia
                 _selected = index;
                 ActivateSelection();
             },
-            Style = ModulesCommon.ModuleStyle(state.Background) with
-            {
+            Style = ModulesCommon.ModuleStyle(state.Background) with {
                 Padding = new Insets(14, 6),
                 BorderRadius = 8,
                 BorderWidth = selected ? ThemeManager.Current.Border.Width : 0,

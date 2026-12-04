@@ -253,8 +253,7 @@ internal sealed class ScreenshotController
                 portal.Token.ThrowIfCancellationRequested();
                 var directoryPath = Path.Combine(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")!, "hyprnetshell");
                 var portalPath = Path.Combine(directoryPath, $"screenshot-{Guid.NewGuid():N}.png");
-                using (var file = new FileStream(portalPath, new FileStreamOptions
-                {
+                using (var file = new FileStream(portalPath, new FileStreamOptions {
                     Mode = FileMode.CreateNew,
                     Access = FileAccess.Write,
                     UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,

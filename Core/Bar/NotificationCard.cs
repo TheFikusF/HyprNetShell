@@ -123,19 +123,13 @@ internal static class NotificationCard
                     Direction = Direction.Vertical,
                     VerticalAlignment = ItemsAlignment.Start,
                     Style = new Style { Spacing = 4 },
-                    Children =
+                    OptionalChildren =
                     [
                         ..children,
-                        ..(!string.IsNullOrWhiteSpace(notification.AppName)
-                            ? (List<TextNode>)
-                            [
-                                new TextNode(
-                                    DisplayPreview.Bound(notification.AppName),
-                                    ThemeManager.Current.Text.SmallSize,
-                                    ThemeManager.Current.Text.MutedColor,
-                                    wrapping: TextWrapping.Ellipsis),
-                            ]
-                            : []),
+                        !string.IsNullOrWhiteSpace(notification.AppName)
+                            ? new TextNode(DisplayPreview.Bound(notification.AppName), ThemeManager.Current.Text.SmallSize,
+                                ThemeManager.Current.Text.MutedColor, wrapping: TextWrapping.Ellipsis)
+                            : null,
                     ],
                 },
             ],
@@ -258,7 +252,7 @@ internal static class NotificationCard
                 Padding = new Insets(4, 6),
                 Spacing = 8,
             },
-            Children =
+            OptionalChildren =
             [
                 new BoxNode(18, 18)
                 {
@@ -268,7 +262,7 @@ internal static class NotificationCard
                     Style = new Style { BackgroundColor = Color.Black, BorderRadius = 4 },
                     Children = [new TextNode((index + 1).ToString(), ThemeManager.Current.Text.SmallSize)],
                 },
-                ..(selected ? new Node[] { new TextNode(DisplayPreview.Bound(action.Label), ThemeManager.Current.Text.SmallSize, wrapping: TextWrapping.Ellipsis) } : []),
+                selected ? new TextNode(DisplayPreview.Bound(action.Label), ThemeManager.Current.Text.SmallSize, wrapping: TextWrapping.Ellipsis) : null,
             ],
         };
     }

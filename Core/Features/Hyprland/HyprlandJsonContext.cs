@@ -8,13 +8,17 @@ namespace HyprNetShell.Core.Features.Hyprland;
 [JsonSerializable(typeof(HyprWorkspace[]))]
 [JsonSerializable(typeof(HyprMonitor[]))]
 [JsonSerializable(typeof(HyprDevices))]
+[JsonSerializable(typeof(HyprIntegerOption))]
 internal sealed partial class HyprlandJsonContext : JsonSerializerContext
 {
 }
 
+internal sealed record HyprIntegerOption([property: JsonPropertyName("int")] int? Value);
+
 internal sealed record HyprWorkspace(int Id, string? Monitor);
 
-internal sealed record HyprMonitor(string Name, bool Focused, HyprActiveWorkspace? ActiveWorkspace);
+internal sealed record HyprMonitor(string Name, bool Focused, HyprActiveWorkspace? ActiveWorkspace,
+    HyprActiveWorkspace? SpecialWorkspace);
 
 internal sealed record HyprActiveWorkspace(int Id);
 
@@ -25,7 +29,8 @@ internal sealed record HyprClient(
     string Title,
     HyprClientWorkspace? Workspace,
     string? Identifier = null,
-    int[]? Size = null);
+    int[]? Size = null,
+        int Fullscreen = 0);
 
 internal sealed record HyprClientWorkspace(int Id);
 

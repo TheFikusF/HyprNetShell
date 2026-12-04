@@ -160,16 +160,16 @@ internal sealed class CalendarTab : IMainDialogTab
                 BorderWidth = 0,
                 Spacing = 4,
             },
-            Children =
+            OptionalChildren =
             [
                 new BoxNode(Style.Spacer, ItemsAlignment.Spread, ItemsAlignment.Center)
                 {
                     new TextNode(occurrence.Title, ThemeManager.Current.Text.HeaderSize, maxWidth: 275, maxLines: 3, wrapping: TextWrapping.Wrap),
                     new TextNode(time, color: ThemeManager.Current.Text.MutedColor),
                 },
-                ..(occurrence.Location is { Length: > 0 } location
-                    ? new Node[] { new TextNode(location, color: ThemeManager.Current.Text.MutedColor, maxWidth: 380, wrapping: TextWrapping.Ellipsis) }
-                    : []),
+                occurrence.Location is { Length: > 0 } location
+                    ? new TextNode(location, color: ThemeManager.Current.Text.MutedColor, maxWidth: 380, wrapping: TextWrapping.Ellipsis)
+                    : null,
             ],
         };
     }

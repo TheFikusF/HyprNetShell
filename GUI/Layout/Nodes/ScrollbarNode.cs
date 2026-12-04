@@ -22,14 +22,8 @@ public sealed class ScrollbarNode : Node
     private readonly DragState _drag;
     private readonly Action<int> _onFirstItemChanged;
 
-    public override int Width
-    {
-        get;
-    }
-    public override int Height
-    {
-        get;
-    }
+    public override int Width { get; }
+    public override int Height { get; }
 
     public ScrollbarNode(
         int height,

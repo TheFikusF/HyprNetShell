@@ -2,10 +2,7 @@ namespace HyprNetShell.Core.Games.Tetris;
 
 internal interface IRotationSystem
 {
-    int WallKickChecksCount
-    {
-        get;
-    }
+    int WallKickChecksCount { get; }
     int[,] this[TetraminoType type] { get; }
     Block?[,] GetRotation(Tetramino tetramino, RotationDirection direction);
     bool Rotate(Tetramino tetramino, RotationDirection direction, out int testIndex);

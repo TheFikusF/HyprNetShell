@@ -4,15 +4,9 @@ namespace HyprNetShell.Rendering;
 
 public interface IRenderApi
 {
-    int Width
-    {
-        get;
-    }
+    int Width { get; }
 
-    int Height
-    {
-        get;
-    }
+    int Height { get; }
 
     float MeasureText(string text, float fontSize);
 

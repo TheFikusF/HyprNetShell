@@ -19,17 +19,23 @@ internal sealed class WorkspacesModule : IDrawableModule
     private readonly HyprlandService _hyprland;
     private readonly IHyprctl _hyprctl;
     private readonly Func<string> _getOutputName;
+    private readonly Func<int> _getEdgeWidgetHeight;
+    private readonly Func<float> _getCornerRadius;
 
     public WorkspacesModule(
         HyprlandService hyprland,
         IHyprctl hyprctl,
         Func<string> getOutputName,
         Func<bool> blockPopup,
+        Func<int> getEdgeWidgetHeight,
+        Func<float> getCornerRadius,
         PopupCoordinator popupCoordinator)
     {
         _hyprland = hyprland;
         _hyprctl = hyprctl;
         _getOutputName = getOutputName;
+        _getEdgeWidgetHeight = getEdgeWidgetHeight;
+        _getCornerRadius = getCornerRadius;
         var blockPopup1 = blockPopup;
         _node = new(popupCoordinator, "workspaces_module", ignorePopupQueue: true) {
             TopOffset = 36,
@@ -59,11 +65,11 @@ internal sealed class WorkspacesModule : IDrawableModule
         className = string.IsNullOrWhiteSpace(className) ? "APP" : className;
 
         return _node.Draw([
-            new BoxNode(height: 52 - (int)(ThemeManager.Current.Border.Width * 2))
+            new BoxNode(height: _getEdgeWidgetHeight())
             {
                 VerticalAlignment = ItemsAlignment.Center,
                 OnScroll = delta => ScrollWorkspace(monitor, activeWorkspaceId, delta),
-                Style = ModulesCommon.ModuleStyle(ThemeManager.Current.Panel) with { BorderRadius = 8 },
+                Style = ModulesCommon.ModuleStyle(ThemeManager.Current.Panel) with { BorderRadius = _getCornerRadius() },
                 Children = [new TextNode(activeWorkspaceId > 0 ? activeWorkspaceId.ToString() : "?", 24)]
             },
             new BoxNode

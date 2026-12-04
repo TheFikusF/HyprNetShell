@@ -64,6 +64,14 @@ internal sealed class Hyprctl : IHyprctl
     public Task<bool> ExitSessionAsync(CancellationToken cancellationToken = default) =>
         DispatchAsync("hl.dsp.exit()", "exit the Hyprland session", cancellationToken);
 
+    internal Task<bool> SetCornerRadiusAsync(int radius, CancellationToken cancellationToken) =>
+        EvalAsync($"hl.config({{ decoration = {{ rounding = {radius.ToString(CultureInfo.InvariantCulture)} }} }})",
+            "set decoration:rounding", cancellationToken);
+
+    internal Task<bool> SetBorderWidthAsync(int width, CancellationToken cancellationToken) =>
+        EvalAsync($"hl.config({{ general = {{ border_size = {width.ToString(CultureInfo.InvariantCulture)} }} }})",
+            "set general:border_size", cancellationToken);
+
     public HyprlandShortcut[] GetShortcuts() => _bindings.GetShortcuts();
 
     public Task<bool> Bind(

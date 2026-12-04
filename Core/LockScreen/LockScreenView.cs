@@ -80,12 +80,12 @@ public sealed class LockScreenView
                         ShadowDistance = 14,
                         ShadowColor = Color.Black with { A = 0.5f }
                     },
-                    Children =
+                    OptionalChildren =
                     [
                         new TextNode(account ?? Environment.UserName, ThemeManager.Current.Text.HeaderSize, ThemeManager.Current.Text.MutedColor),
-                        .. (accountPicker is null ? Array.Empty<Node>() : [accountPicker]),
-                        .. (showField ? [PasswordFieldView.Build(passwordLength,
-                            status is LockScreenStatus.Denied or LockScreenStatus.Error, visibleInput, fieldPlaceholder)] : Array.Empty<Node>()),
+                        accountPicker,
+                        showField ? PasswordFieldView.Build(passwordLength,
+                            status is LockScreenStatus.Denied or LockScreenStatus.Error, visibleInput, fieldPlaceholder) : null,
                         new TextNode(statusText, color: statusColor, maxWidth: 360, wrapping: TextWrapping.Wrap),
                     ],
                 }
