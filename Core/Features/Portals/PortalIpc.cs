@@ -27,8 +27,14 @@ public sealed record PortalRequest
     public bool Preview { get; init; }
 }
 
+public readonly record struct PortalColor(double Red, double Green, double Blue)
+{
+    public bool IsNormalized() => Red is >= 0 and <= 1 && Green is >= 0 and <= 1 && Blue is >= 0 and <= 1;
+}
+
 public sealed record PortalResponse(uint Code, string[] Values)
 {
+    public PortalColor? Color { get; init; }
     public static PortalResponse Cancelled => new(1, []);
     public static PortalResponse Failed => new(2, []);
 }

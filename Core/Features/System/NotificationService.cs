@@ -20,7 +20,7 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
     private const int MAX_NOTIFICATIONS = 100;
     private const int MAX_IMAGE_BYTES = 64 * 1024 * 1024;
 
-    private static readonly TimeSpan PopupDuration = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan DefaultPopupDuration = TimeSpan.FromSeconds(6);
 
     private readonly Lock _gate = new();
     private readonly DBusConnection _connection = new(Dbus.SessionAddress);
@@ -30,9 +30,11 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
     private readonly ClipboardHistoryService _clipboard;
     private readonly AppIconResolver _iconResolver = new();
     private readonly List<NotificationSnapshot> _items = [];
+    private readonly Dictionary<uint, Dictionary<string, ShellNotificationAction>> _localActions = [];
     private uint _nextId = 1;
     private bool _ownsName;
     private bool _doNotDisturb;
+    private bool _disposed;
 
     public string Path => OBJECT_PATH;
     public bool HandlesChildPaths => false;
@@ -73,11 +75,38 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
             lock (_gate)
             {
                 var now = DateTime.UtcNow;
-                _items.RemoveAll(item => !item.StoreInHistory && item.PopupUntil <= now);
+                RemoveItems(item => !item.StoreInHistory && item.PopupUntil <= now);
                 return new NotificationsSnapshot(
                     _items.Count(item => item.StoreInHistory),
                     _items.ToArray(),
                     _doNotDisturb);
+            }
+        }
+    }
+
+    internal void UpdatePopupHover(NotificationSnapshot? hovered)
+    {
+        lock (_gate)
+        {
+            var now = DateTime.UtcNow;
+            for (var index = 0; index < _items.Count; index++)
+            {
+                var item = _items[index];
+                if (item.PopupDuration is not { } duration || item.PopupUntil == DateTime.MinValue)
+                {
+                    continue;
+                }
+
+                // Ignore hover from a stale frame if a D-Bus replacement reused the ID.
+                var isHovered = ReferenceEquals(item, hovered);
+                if (isHovered && item.PopupUntil != DateTime.MaxValue)
+                {
+                    _items[index] = item with { PopupUntil = DateTime.MaxValue };
+                }
+                else if (!isHovered && item.PopupUntil == DateTime.MaxValue)
+                {
+                    _items[index] = item with { PopupUntil = now + duration };
+                }
             }
         }
     }
@@ -163,11 +192,27 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
         EncodedImageData? image = null,
         bool showImageAsPreview = false,
         RawImageData? transientIcon = null,
-        bool showCopyActions = false)
+        bool showCopyActions = false,
+        IReadOnlyList<ShellNotificationAction>? actions = null)
     {
+        Dictionary<string, ShellNotificationAction>? localActions = null;
+        if (actions is { Count: > 0 })
+        {
+            localActions = new Dictionary<string, ShellNotificationAction>(actions.Count, StringComparer.Ordinal);
+            foreach (var action in actions)
+            {
+                ArgumentNullException.ThrowIfNull(action);
+                ArgumentException.ThrowIfNullOrWhiteSpace(action.Key);
+                ArgumentException.ThrowIfNullOrWhiteSpace(action.Label);
+                ArgumentNullException.ThrowIfNull(action.Invoke);
+                localActions.Add(action.Key, action);
+            }
+        }
+
         var now = DateTime.UtcNow;
         lock (_gate)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             var id = NextId();
             var notification = new NotificationSnapshot(
                 id,
@@ -178,14 +223,20 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
                 iconName,
                 transientIcon,
                 image,
-                [],
+                localActions?.Values.Select(action => new NotificationActionSnapshot(action.Key, action.Label)).ToArray() ?? [],
                 false,
                 storeInHistory,
                 showImageAsPreview,
                 now,
-                _doNotDisturb ? DateTime.MinValue : now + PopupDuration) {
+                _doNotDisturb ? DateTime.MinValue : now + DefaultPopupDuration) {
                 ShowCopyActions = showCopyActions,
+                PopupDuration = DefaultPopupDuration,
             };
+            if (localActions is not null)
+            {
+                _localActions.Add(id, localActions);
+            }
+
             _items.Insert(0, notification);
             TrimHistoryItems();
 
@@ -204,9 +255,15 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
     public void InvokeAction(uint id, string actionKey)
     {
         NotificationSnapshot? notification;
+        ShellNotificationAction? localAction = null;
         lock (_gate)
         {
-            notification = _items.FirstOrDefault(item => item.Id == id);
+            notification = _items.FirstOrDefault(item => item.Id == id &&
+                (item.StoreInHistory || item.PopupUntil > DateTime.UtcNow));
+            if (notification is not null && _localActions.TryGetValue(id, out var actions))
+            {
+                actions.TryGetValue(actionKey, out localAction);
+            }
         }
 
         if (notification is null || !notification.Actions.Any(action => action.Key == actionKey))
@@ -217,6 +274,13 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
 
         try
         {
+            if (localAction is not null)
+            {
+                // Call outside the gate: actions may interact with the shell or post notifications.
+                localAction.Invoke();
+                return;
+            }
+
             EmitActionInvoked(id, actionKey);
             if (!notification.Resident)
             {
@@ -235,7 +299,7 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
         lock (_gate)
         {
             ids = _items.Where(item => item.StoreInHistory).Select(item => item.Id).ToArray();
-            _items.RemoveAll(item => item.StoreInHistory);
+            RemoveItems(item => item.StoreInHistory);
         }
 
         _history.ClearNotifications();
@@ -279,7 +343,12 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
         var body = reader.ReadString();
         var actions = ParseActions(reader.ReadArrayOfString());
         var hints = reader.ReadDictionaryOfStringToVariantValue();
-        _ = reader.ReadInt32(); // Popup lifetime is managed separately from notification history.
+        var timeout = reader.ReadInt32();
+        TimeSpan? duration = timeout switch {
+            0 => null,
+            > 0 => TimeSpan.FromMilliseconds(timeout),
+            _ => DefaultPopupDuration,
+        };
 
         var desktopEntry = hints.StringValue("desktop-entry");
         var imageData = ReadImageData(hints, "image-data") ?? ReadImageData(hints, "image_data");
@@ -320,13 +389,14 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
                 true,
                 false,
                 now,
-                _doNotDisturb ? DateTime.MinValue : now + PopupDuration) {
+                _doNotDisturb ? DateTime.MinValue : duration is { } lifetime ? now + lifetime : DateTime.MaxValue) {
                 ShowCopyActions = true,
+                PopupDuration = duration,
             };
 
             if (replacementIndex >= 0)
             {
-                _items.RemoveAt(replacementIndex);
+                RemoveItemAt(replacementIndex);
             }
 
             _items.Insert(0, notification);
@@ -358,7 +428,7 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
             var index = _items.FindIndex(item => item.Id == id);
             if (index >= 0)
             {
-                _items.RemoveAt(index);
+                RemoveItemAt(index);
                 removed = true;
             }
         }
@@ -368,6 +438,26 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
             _history.DeleteNotification(id);
             EmitClosed(id, reason);
         }
+    }
+
+    private void RemoveItems(Predicate<NotificationSnapshot> predicate)
+    {
+        _items.RemoveAll(item =>
+        {
+            if (!predicate(item))
+            {
+                return false;
+            }
+
+            _localActions.Remove(item.Id);
+            return true;
+        });
+    }
+
+    private void RemoveItemAt(int index)
+    {
+        _localActions.Remove(_items[index].Id);
+        _items.RemoveAt(index);
     }
 
     private void EmitClosed(uint id, uint reason)
@@ -396,13 +486,21 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
         try
         {
             NotificationSnapshot? notification;
+            bool hasLocalDefault;
             lock (_gate)
             {
                 notification = _items.FirstOrDefault(item => item.Id == id);
+                hasLocalDefault = _localActions.TryGetValue(id, out var actions) && actions.ContainsKey("default");
             }
 
             if (notification is null)
             {
+                return;
+            }
+
+            if (hasLocalDefault)
+            {
+                InvokeAction(id, "default");
                 return;
             }
 
@@ -669,7 +767,7 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
         {
             if (_items[index].StoreInHistory && ++historyItems > _history.NotificationLimit)
             {
-                _items.RemoveAt(index);
+                RemoveItemAt(index);
                 continue;
             }
 
@@ -691,6 +789,18 @@ internal sealed partial class NotificationService : IPathMethodHandler, IDisposa
 
     public void Dispose()
     {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _localActions.Clear();
+            _items.Clear();
+        }
+
         _history.LimitsChanged -= ApplyHistoryLimit;
         _connection.Dispose();
     }

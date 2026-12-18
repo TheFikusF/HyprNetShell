@@ -35,7 +35,7 @@ internal sealed class ScreenshotService : IDisposable
         {
             await BindAsync("Print", "Capture a screen area", ScreenshotMode.Area, cancellationToken);
             await BindAsync("CTRL + Print", "Capture the full screen", ScreenshotMode.Full, cancellationToken);
-            await BindAsync("SHIFT + Print", "Copy text from a screen area (OCR)", ScreenshotMode.Ocr, cancellationToken);
+            await BindAsync("SHIFT + Print", "Click to copy a pixel color or drag to scan for QR/text", ScreenshotMode.Ocr, cancellationToken);
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

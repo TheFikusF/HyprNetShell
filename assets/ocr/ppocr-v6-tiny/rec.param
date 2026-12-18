@@ -1,0 +1,101 @@
+7767517
+99 111
+Input layer0 0 1 in0
+Convolution layer1 1 1 in0 blob1 0=24 1=3 11=3 2=1 12=1 3=2 13=2 4=1 14=1 15=1 16=1 5=0 6=648
+BatchNorm layer2 1 1 blob1 blob2 0=24 1=9.99999975e-06
+GELU layer3 1 1 blob2 blob3 0=0
+Convolution layer4 1 1 blob3 blob4 0=48 1=3 11=3 2=1 12=1 3=2 13=2 4=1 14=1 15=1 16=1 5=0 6=10368
+BatchNorm layer5 1 1 blob4 blob5 0=48 1=9.99999975e-06
+ConvolutionDepthWise layer6 1 1 blob5 blob6 0=48 1=3 11=3 2=1 12=1 3=1 13=1 4=1 14=1 15=1 16=1 5=1 6=432 7=48
+Split layer7 1 2 blob6 blob6_0 blob6_1
+Reduction layer8 1 1 blob6_1 blob9 0=3 1=0 -23303=2,1,2 4=1 5=1
+Convolution layer9 1 1 blob9 blob10 0=12 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=576
+ReLU layer10 1 1 blob10 blob11
+Convolution layer11 1 1 blob11 blob12 0=48 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=576
+HardSigmoid layer12 1 1 blob12 blob13 0=1.66666701e-01 1=5.00000000e-01
+BinaryOp layer13 2 1 blob6_0 blob13 blob14 0=2
+Split layer14 1 2 blob14 blob14_0 blob14_1
+Convolution layer15 1 1 blob14_1 blob17 0=96 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=4608
+GELU layer16 1 1 blob17 blob18 0=0
+Convolution layer17 1 1 blob18 blob19 0=48 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=4608
+BinaryOp layer18 2 1 blob14_0 blob19 blob20 0=0
+ConvolutionDepthWise layer19 1 1 blob20 blob21 0=48 1=3 11=3 2=1 12=1 3=1 13=1 4=1 14=1 15=1 16=1 5=1 6=432 7=48
+Split layer20 1 2 blob21 blob21_0 blob21_1
+Convolution layer21 1 1 blob21_1 blob24 0=96 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=4608
+GELU layer22 1 1 blob24 blob25 0=0
+Convolution layer23 1 1 blob25 blob26 0=48 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=4608
+BinaryOp layer24 2 1 blob21_0 blob26 blob27 0=0
+ConvolutionDepthWise layer25 1 1 blob27 blob28 0=48 1=3 11=3 2=1 12=1 3=1 13=2 4=1 14=1 15=1 16=1 5=1 6=432 7=48
+Convolution layer26 1 1 blob28 blob29 0=96 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=4608
+GELU layer27 1 1 blob29 blob30 0=0
+Convolution layer28 1 1 blob30 blob31 0=96 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=9216
+ConvolutionDepthWise layer29 1 1 blob31 blob32 0=96 1=3 11=3 2=1 12=1 3=1 13=1 4=1 14=1 15=1 16=1 5=1 6=864 7=96
+Split layer30 1 2 blob32 blob32_0 blob32_1
+Reduction layer31 1 1 blob32_1 blob35 0=3 1=0 -23303=2,1,2 4=1 5=1
+Convolution layer32 1 1 blob35 blob36 0=24 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=2304
+ReLU layer33 1 1 blob36 blob37
+Convolution layer34 1 1 blob37 blob38 0=96 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=2304
+HardSigmoid layer35 1 1 blob38 blob39 0=1.66666701e-01 1=5.00000000e-01
+BinaryOp layer36 2 1 blob32_0 blob39 blob40 0=2
+Split layer37 1 2 blob40 blob40_0 blob40_1
+Convolution layer38 1 1 blob40_1 blob43 0=192 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=18432
+GELU layer39 1 1 blob43 blob44 0=0
+Convolution layer40 1 1 blob44 blob45 0=96 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=18432
+BinaryOp layer41 2 1 blob40_0 blob45 blob46 0=0
+ConvolutionDepthWise layer42 1 1 blob46 blob47 0=96 1=3 11=3 2=1 12=1 3=1 13=1 4=1 14=1 15=1 16=1 5=1 6=864 7=96
+Split layer43 1 2 blob47 blob47_0 blob47_1
+Convolution layer44 1 1 blob47_1 blob50 0=192 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=18432
+GELU layer45 1 1 blob50 blob51 0=0
+Convolution layer46 1 1 blob51 blob52 0=96 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=18432
+BinaryOp layer47 2 1 blob47_0 blob52 blob53 0=0
+ConvolutionDepthWise layer48 1 1 blob53 blob54 0=96 1=3 11=3 2=1 12=1 3=1 13=2 4=1 14=1 15=1 16=1 5=1 6=864 7=96
+Convolution layer49 1 1 blob54 blob55 0=192 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=18432
+GELU layer50 1 1 blob55 blob56 0=0
+Convolution layer51 1 1 blob56 blob57 0=160 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=30720
+ConvolutionDepthWise layer52 1 1 blob57 blob58 0=160 1=3 11=3 2=1 12=1 3=1 13=1 4=1 14=1 15=1 16=1 5=1 6=1440 7=160
+Split layer53 1 2 blob58 blob58_0 blob58_1
+Reduction layer54 1 1 blob58_1 blob61 0=3 1=0 -23303=2,1,2 4=1 5=1
+Convolution layer55 1 1 blob61 blob62 0=40 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=6400
+ReLU layer56 1 1 blob62 blob63
+Convolution layer57 1 1 blob63 blob64 0=160 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=6400
+HardSigmoid layer58 1 1 blob64 blob65 0=1.66666701e-01 1=5.00000000e-01
+BinaryOp layer59 2 1 blob58_0 blob65 blob66 0=2
+Split layer60 1 2 blob66 blob66_0 blob66_1
+Convolution layer61 1 1 blob66_1 blob69 0=320 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=51200
+GELU layer62 1 1 blob69 blob70 0=0
+Convolution layer63 1 1 blob70 blob71 0=160 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=51200
+BinaryOp layer64 2 1 blob66_0 blob71 blob72 0=0
+ConvolutionDepthWise layer65 1 1 blob72 blob73 0=160 1=3 11=3 2=1 12=1 3=1 13=1 4=1 14=1 15=1 16=1 5=1 6=1440 7=160
+Split layer66 1 2 blob73 blob73_0 blob73_1
+Convolution layer67 1 1 blob73_1 blob76 0=320 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=51200
+GELU layer68 1 1 blob76 blob77 0=0
+Convolution layer69 1 1 blob77 blob78 0=160 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=51200
+BinaryOp layer70 2 1 blob73_0 blob78 blob79 0=0
+ConvolutionDepthWise layer71 1 1 blob79 blob80 0=160 1=3 11=3 2=1 12=1 3=1 13=1 4=1 14=1 15=1 16=1 5=1 6=1440 7=160
+Split layer72 1 2 blob80 blob80_0 blob80_1
+Convolution layer73 1 1 blob80_1 blob83 0=320 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=51200
+GELU layer74 1 1 blob83 blob84 0=0
+Convolution layer75 1 1 blob84 blob85 0=160 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=1 6=51200
+BinaryOp layer76 2 1 blob80_0 blob85 blob86 0=0
+Pooling layer77 1 1 blob86 blob87 0=1 1=2 11=3 2=2 12=3 3=0 13=0 14=0 15=0 5=1 6=0
+Squeeze layer78 1 1 blob87 blob88 1=1
+Permute layer79 1 1 blob88 blob89 0=1
+Permute layer80 1 1 blob89 blob90 0=1
+ExpandDims layer81 1 1 blob90 blob91 -23303=1,1
+ConvolutionDepthWise layer82 1 1 blob91 blob92 0=160 1=5 11=1 2=1 12=1 3=1 13=1 4=2 14=0 15=2 16=0 5=0 6=800 7=160
+Squeeze layer83 1 1 blob92 blob93 1=1
+BatchNorm layer84 1 1 blob93 blob94 0=160 1=9.99999975e-06
+Split layer85 1 2 blob94 blob94_0 blob94_1
+HardSigmoid layer86 1 1 blob94_1 blob97 0=1.66666672e-01 1=5.00000000e-01
+BinaryOp layer87 2 1 blob97 blob94_0 blob98 0=2
+ExpandDims layer88 1 1 blob98 blob99 -23303=1,1
+Convolution layer89 1 1 blob99 blob100 0=160 1=1 11=1 2=1 12=1 3=1 13=1 4=0 14=0 15=0 16=0 5=0 6=25600
+Squeeze layer90 1 1 blob100 blob101 1=1
+BatchNorm layer91 1 1 blob101 blob102 0=160 1=9.99999975e-06
+Split layer92 1 2 blob102 blob102_0 blob102_1
+HardSigmoid layer93 1 1 blob102_1 blob105 0=1.66666672e-01 1=5.00000000e-01
+BinaryOp layer94 2 1 blob105 blob102_0 blob106 0=2
+Permute layer95 1 1 blob106 blob107 0=1
+InnerProduct layer96 1 1 blob107 blob108 0=80 1=1 2=12800
+InnerProduct layer97 1 1 blob108 blob109 0=6906 1=1 2=552480
+Softmax layer98 1 1 blob109 out0 0=1 1=1

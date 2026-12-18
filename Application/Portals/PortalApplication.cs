@@ -53,7 +53,7 @@ internal static class PortalApplication
                 return;
             }
 
-            if (member is "PickColor" or "UpdateChoices")
+            if (member == "UpdateChoices")
             {
                 context.ReplyError(ERROR_PREFIX + "NotSupported", $"{member} is not supported by this backend.");
                 return;
@@ -337,7 +337,20 @@ internal static class PortalApplication
         var results = new Dictionary<string, VariantValue>();
         if (code == 0 && request.Operation != "SetWallpaperURI")
         {
-            if (response.Values.Length == 0 || string.IsNullOrEmpty(response.Values[0]))
+            if (request.Operation == "PickColor")
+            {
+                if (response.Color is { } color && color.IsNormalized())
+                {
+                    results.Add("color", VariantValue.Struct(
+                        VariantValue.Double(color.Red), VariantValue.Double(color.Green), VariantValue.Double(color.Blue)));
+                }
+                else
+                {
+                    AppLogger.Warning("Portal", "IPC returned no valid RGB color for PickColor");
+                    code = PortalResponse.Failed.Code;
+                }
+            }
+            else if (response.Values.Length == 0 || string.IsNullOrEmpty(response.Values[0]))
             {
                 AppLogger.Warning("Portal", $"IPC returned no result for {request.Operation}");
                 code = PortalResponse.Failed.Code;

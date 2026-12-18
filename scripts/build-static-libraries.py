@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build pinned quirc and Linux x64 SQLite, SkiaSharp and HarfBuzzSharp archives."""
+"""Build pinned ZXing-C++, ncnn, and Linux x64 SQLite, SkiaSharp and HarfBuzzSharp archives."""
 
 import argparse
 import ast
@@ -16,8 +16,10 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "Native" / "build"
-QUIRC_REVISION = "542848dd6b9b0eaa9587bbf25b9bc67bd8a71fca"  # upstream v1.2
-QUIRC_SHA256 = "bae99cf0debe866f2286f8491e39ab84e9187ba865d949f5616e36a560c791c6"
+ZXING_VERSION = "2.3.0"
+ZXING_SHA256 = "64e4139103fdbc57752698ee15b5f0b0f7af9a0331ecbdc492047e0772c417ba"
+NCNN_VERSION = "20260113"
+NCNN_SHA256 = "2fdc5c6e37f8552921a9daad498a1be54a6fa6edd32c1a9e3030b27fab253b47"
 SKIA_REVISION = "bdd0c3a8eaba1afa7148f02bba3a07f94e682847"  # SkiaSharp v4.151.1
 SKIA_SHA256 = "0e58036bbe8395e54c54456914840bf3906d5f4df30be1d74eb01d02903ab476"
 SQLITE_VERSION = "3530300"  # SQLitePCLRaw 2.1.12 ships SQLite 3.53.3.
@@ -58,29 +60,63 @@ def update_versions(values):
     destination.write_text(json.dumps(versions, indent=2) + "\n")
 
 
-def build_quirc():
-    archive = BUILD / f"quirc-{QUIRC_REVISION}.tar.gz"
-    download(f"https://codeload.github.com/dlbeer/quirc/tar.gz/{QUIRC_REVISION}",
-             archive, QUIRC_SHA256)
-    source = BUILD / f"quirc-{QUIRC_REVISION}"
+def build_zxing(jobs):
+    source = BUILD / f"zxing-cpp-{ZXING_VERSION}"
+    archive = BUILD / f"{source.name}.tar.gz"
+    download(f"https://codeload.github.com/zxing-cpp/zxing-cpp/tar.gz/refs/tags/v{ZXING_VERSION}",
+             archive, ZXING_SHA256)
     if not source.exists():
         extract_tar(archive, BUILD)
-    licenses = BUILD / "static-licenses" / "quirc"
+    output = source / "out-hyprnetshell-static"
+    prefix = BUILD / "zxing"
+    stamp = prefix / "source-sha256"
+    if (not stamp.exists() or stamp.read_text() != ZXING_SHA256
+            or stamp.stat().st_mtime < Path(__file__).stat().st_mtime
+            or not (prefix / "lib/libZXing.a").is_file()
+            or not (prefix / "include/ZXing/ReadBarcode.h").is_file()):
+        run("cmake", "-S", str(source), "-B", str(output), "-G", "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+            "-DCMAKE_CXX_VISIBILITY_PRESET=hidden", "-DCMAKE_VISIBILITY_INLINES_HIDDEN=ON",
+            "-DBUILD_SHARED_LIBS=OFF", "-DZXING_WRITERS=OFF", "-DZXING_EXAMPLES=OFF",
+            "-DZXING_DEPENDENCIES=LOCAL", "-DCMAKE_INSTALL_LIBDIR=lib",
+            "-DCMAKE_INSTALL_INCLUDEDIR=include")
+        run("cmake", "--build", str(output), "--parallel", str(jobs))
+        run("cmake", "--install", str(output), "--prefix", str(prefix))
+        stamp.write_text(ZXING_SHA256)
+    licenses = BUILD / "static-licenses" / "zxing-cpp"
     licenses.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source / "LICENSE", licenses / "LICENSE")
-    output = BUILD / "libquirc.a"
-    inputs = [source / "lib" / name for name in ("quirc.c", "decode.c", "identify.c", "version_db.c")]
-    if not output.exists() or output.stat().st_mtime < max(
-            path.stat().st_mtime for path in [*inputs, Path(__file__)]):
-        objects = []
-        for path in inputs:
-            obj = BUILD / f"quirc-{path.stem}.o"
-            run(os.environ.get("CC", "cc"), "-O2", "-fPIC", "-std=c11",
-                "-c", str(path), "-o", str(obj))
-            objects.append(str(obj))
-        run("ar", "rcs", str(output), *objects)
-    update_versions({"quirc": "1.2", "quircRevision": QUIRC_REVISION,
-                     "quircSourceSha256": QUIRC_SHA256})
+    update_versions({"zxing-cpp": ZXING_VERSION, "zxingSourceSha256": ZXING_SHA256})
+
+
+def build_ncnn(jobs):
+    source = BUILD / f"ncnn-{NCNN_VERSION}"
+    archive = BUILD / f"{source.name}.tar.gz"
+    download(f"https://codeload.github.com/Tencent/ncnn/tar.gz/refs/tags/{NCNN_VERSION}",
+             archive, NCNN_SHA256)
+    if not source.exists():
+        extract_tar(archive, BUILD)
+    output = source / "out-hyprnetshell-static"
+    prefix = BUILD / "ncnn"
+    stamp = prefix / "source-sha256"
+    if (not stamp.exists() or stamp.read_text() != NCNN_SHA256
+            or stamp.stat().st_mtime < Path(__file__).stat().st_mtime
+            or not (prefix / "lib/libncnn.a").is_file()
+            or not (prefix / "include/ncnn/net.h").is_file()):
+        run("cmake", "-S", str(source), "-B", str(output), "-G", "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+            "-DCMAKE_INSTALL_LIBDIR=lib", "-DCMAKE_INSTALL_INCLUDEDIR=include",
+            "-DNCNN_SHARED_LIB=OFF", "-DNCNN_DISABLE_PIC=OFF", "-DNCNN_INSTALL_SDK=ON",
+            "-DNCNN_OPENMP=OFF", "-DNCNN_SIMPLEOMP=OFF", "-DNCNN_VULKAN=OFF",
+            "-DNCNN_BUILD_TOOLS=OFF", "-DNCNN_BUILD_TESTS=OFF", "-DNCNN_BUILD_EXAMPLES=OFF",
+            "-DNCNN_BUILD_BENCHMARK=OFF", "-DNCNN_PYTHON=OFF")
+        run("cmake", "--build", str(output), "--parallel", str(jobs))
+        run("cmake", "--install", str(output), "--prefix", str(prefix))
+        stamp.write_text(NCNN_SHA256)
+    licenses = BUILD / "static-licenses" / "ncnn"
+    licenses.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source / "LICENSE.txt", licenses / "LICENSE.txt")
+    update_versions({"ncnn": NCNN_VERSION, "ncnnSourceSha256": NCNN_SHA256})
 
 
 def build_harfbuzz(jobs):
@@ -240,18 +276,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument("--quirc-only", action="store_true")
+    selection.add_argument("--zxing-only", action="store_true")
+    selection.add_argument("--ncnn-only", action="store_true")
     selection.add_argument("--sqlite-only", action="store_true")
     selection.add_argument("--harfbuzz-only", action="store_true")
     args = parser.parse_args()
     if args.jobs <= 0:
         parser.error("--jobs must be positive")
     BUILD.mkdir(parents=True, exist_ok=True)
-    if args.quirc_only:
-        build_quirc()
+    if args.zxing_only:
+        build_zxing(args.jobs)
+        return
+    if args.ncnn_only:
+        build_ncnn(args.jobs)
         return
     if not args.sqlite_only and not args.harfbuzz_only:
-        build_quirc()
+        build_zxing(args.jobs)
+        build_ncnn(args.jobs)
     if not args.harfbuzz_only:
         build_sqlite()
     if not args.sqlite_only:

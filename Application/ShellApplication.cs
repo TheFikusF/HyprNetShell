@@ -7,6 +7,7 @@ using HyprNetShell.Core.Bar.Dialogs;
 using HyprNetShell.Core.Bar.Dialogs.Portals;
 using HyprNetShell.Core.Features.Portals;
 using HyprNetShell.Core.Logging;
+using HyprNetShell.Core.Models;
 using HyprNetShell.GUI.Layout;
 using HyprNetShell.Rendering;
 using HyprNetShell.Rendering.Renderers;
@@ -162,6 +163,8 @@ internal sealed class ShellLoop : IDisposable
                 return await _services.FileChooser.ShowAsync(request, cancellationToken);
             case "ChooseApplication":
                 return await _services.AppChooser.ShowAsync(request, cancellationToken);
+            case "PickColor":
+                return await _screenshots.PickColorForPortalAsync(cancellationToken);
             case "Screenshot":
                 var capture = await new ScreenshotPopup(dialogs).ShowAsync(request, cancellationToken);
                 return capture.Code == 0
@@ -607,9 +610,18 @@ internal sealed class ShellLoop : IDisposable
         _ = _layer.SwapScreenshotBuffers(output.Id);
     }
 
+    private void ShowScreenshotResult(
+        string title,
+        string body,
+        string iconName,
+        IReadOnlyList<ShellNotificationAction> actions)
+    {
+        _services.ShowShellNotification(title, body, iconName, actions: actions);
+    }
+
     private void CompleteFrame()
     {
-        _screenshots.ProcessPendingCapture(_layer, _services);
+        _screenshots.ProcessPendingCapture(_layer, _services, ShowScreenshotResult);
         if (_services.TryTakeLockScreenRequest())
         {
             _screenshots.CancelPortalCapture();

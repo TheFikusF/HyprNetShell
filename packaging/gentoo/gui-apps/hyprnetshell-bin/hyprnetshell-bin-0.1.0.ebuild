@@ -13,7 +13,7 @@ S="${WORKDIR}/HyprNetShell-${PV}-linux-x64"
 LICENSE="all-rights-reserved"
 SLOT="0"
 KEYWORDS="~amd64"
-IUSE="+audio +bluetooth +clipboard +network +ocr +power-profiles"
+IUSE="+audio +bluetooth +clipboard +network +power-profiles"
 
 RDEPEND="
 	app-arch/bzip2
@@ -39,7 +39,7 @@ RDEPEND="
 	bluetooth? ( net-wireless/bluez )
 	clipboard? ( gui-apps/wl-clipboard )
 	network? ( net-misc/networkmanager )
-	ocr? ( app-text/tesseract )
+
 	power-profiles? ( sys-power/power-profiles-daemon )
 "
 
@@ -53,6 +53,7 @@ src_install() {
 
 	exeinto "${appdir}"
 	doexe HyprNetShell
+	dodoc -r licenses
 
 	local library
 	for library in ./*.so ; do

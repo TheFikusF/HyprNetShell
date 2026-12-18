@@ -3,6 +3,7 @@ using HyprNetShell.Core.Assets;
 using HyprNetShell.Core.Bar.Common;
 using HyprNetShell.Core.Features.System;
 using HyprNetShell.Core.Models;
+using HyprNetShell.GUI.Helpers;
 using HyprNetShell.GUI.Layout;
 using HyprNetShell.GUI.Layout.Nodes;
 using HyprNetShell.Rendering;
@@ -31,7 +32,8 @@ internal static class NotificationCard
     public static Node Draw(
         NotificationSnapshot notification,
         NotificationService service,
-        State state)
+        State state,
+        Ref<bool>? hover = null)
     {
         var svgIcon = Icons.ByName.GetValueOrDefault(notification.IconName);
         var iconPath = svgIcon is null && !string.IsNullOrWhiteSpace(notification.IconName)
@@ -39,6 +41,7 @@ internal static class NotificationCard
             : null;
 
         return new BoxNode {
+            IsHovered = hover,
             Direction = Direction.Vertical,
             HorizontalAlignment = ItemsAlignment.Stretch,
             Style = ModulesCommon.PopupStyle() with {

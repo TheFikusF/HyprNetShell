@@ -1,20 +1,19 @@
 project(
     'hypr_layer',
-    'c',
+    'c', 'cpp',
     version: '0.1.0',
-    default_options: ['c_std=c11', 'warning_level=2'],
+    default_options: ['c_std=c11', 'cpp_std=c++17', 'warning_level=2'],
 )
 
 cc = meson.get_compiler('c')
-# Both managed and AOT builds use the same checksum-verified quirc source.
+# Managed and AOT builds use the same checksum-verified static dependencies.
 python = find_program('python3')
-run_command(python, files('../scripts/build-static-libraries.py'), '--quirc-only', check: true)
-quirc_root = meson.project_source_root() / 'build'
-quirc = cc.find_library('quirc', dirs: quirc_root, static: true)
-qr_includes = include_directories('build/quirc-542848dd6b9b0eaa9587bbf25b9bc67bd8a71fca/lib')
-shared_library('hypr_qr', 'hypr_qr.c', include_directories: qr_includes,
-    dependencies: quirc, link_args: ['-lm'], install: false)
-static_library('hypr_qr', 'hypr_qr.c', include_directories: qr_includes, install: false)
+run_command(python, files('../scripts/build-static-libraries.py'), '--zxing-only', check: true)
+zxing = meson.get_compiler('cpp').find_library('ZXing',
+    dirs: meson.project_source_root() / 'build/zxing/lib', static: true)
+qr_includes = include_directories('build/zxing/include', is_system: true)
+both_libraries('hypr_qr', 'hypr_qr.cpp', include_directories: qr_includes,
+    dependencies: zxing, link_args: ['-Wl,--exclude-libs,libZXing.a'], install: false)
 wayland_client = dependency('wayland-client')
 wayland_egl = dependency('wayland-egl')
 egl = dependency('egl')
@@ -24,6 +23,13 @@ polkit_agent = dependency('polkit-agent-1')
 wireplumber = dependency('wireplumber-0.5', version: '>= 0.5.0', required: false)
 threads = dependency('threads')
 libm = cc.find_library('m', required: true)
+
+run_command(python, files('../scripts/build-static-libraries.py'), '--ncnn-only', check: true)
+ncnn = meson.get_compiler('cpp').find_library('ncnn',
+    dirs: meson.project_source_root() / 'build/ncnn/lib', static: true)
+ocr_includes = include_directories('build/ncnn/include/ncnn', is_system: true)
+both_libraries('hypr_ocr', 'hypr_ocr.cpp', include_directories: ocr_includes,
+    dependencies: [ncnn, threads, libm], link_args: ['-Wl,--exclude-libs,libncnn.a'], install: false)
 
 wayland_scanner = find_program('wayland-scanner')
 wayland_protocols = dependency('wayland-protocols', version: '>= 1.32')

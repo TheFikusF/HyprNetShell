@@ -25,7 +25,7 @@ Usage: $(basename "$0") <command> [arguments]
 
 Commands:
   native             Configure and build the native libraries
-  static [args]      Build the static SQLite, SkiaSharp and HarfBuzzSharp libraries
+  static [args]      Build the static ZXing-C++, ncnn, SQLite, SkiaSharp and HarfBuzzSharp libraries
   managed [args]     Build the managed solution
   build [args]       Build the native libraries and managed solution
   run [args]         Build everything and run HyprNetShell
@@ -42,16 +42,16 @@ EOF
 }
 
 build_native() {
-    if ! command -v clang >/dev/null 2>&1; then
+    if ! command -v clang >/dev/null 2>&1 || ! command -v clang++ >/dev/null 2>&1; then
         printf 'Clang is required to build the native libraries. Install clang and retry.\n' >&2
         exit 1
     fi
 
     # A separate Meson tree avoids cached GCC selection without wiping AOT dependencies.
     if [ -f "$NATIVE_BUILD_DIR/build.ninja" ]; then
-        CC=clang meson setup "$NATIVE_BUILD_DIR" "$NATIVE_DIR" --reconfigure --buildtype=debugoptimized
+        CC=clang CXX=clang++ meson setup "$NATIVE_BUILD_DIR" "$NATIVE_DIR" --reconfigure --buildtype=debugoptimized
     else
-        CC=clang meson setup "$NATIVE_BUILD_DIR" "$NATIVE_DIR" --buildtype=debugoptimized
+        CC=clang CXX=clang++ meson setup "$NATIVE_BUILD_DIR" "$NATIVE_DIR" --buildtype=debugoptimized
     fi
 
     meson compile -C "$NATIVE_BUILD_DIR" "$@"
@@ -60,7 +60,15 @@ build_native() {
     cp "$NATIVE_BUILD_DIR/libhypr_layer.so" "$NATIVE_DIR/build/libhypr_layer.so"
     cp "$NATIVE_BUILD_DIR/libhypr_layer.a" "$NATIVE_DIR/build/libhypr_layer.a"
     cp "$NATIVE_BUILD_DIR/libhypr_qr.so" "$NATIVE_DIR/build/libhypr_qr.so"
-    cp "$NATIVE_BUILD_DIR/libhypr_qr.a" "$NATIVE_DIR/build/libhypr_qr.a"
+    cp "$NATIVE_BUILD_DIR/libhypr_ocr.so" "$NATIVE_DIR/build/libhypr_ocr.so"
+    # Meson's thin archives reference objects relative to the clang build tree.
+    (
+        cd "$NATIVE_BUILD_DIR"
+        for library in libhypr_qr.a libhypr_ocr.a; do
+            printf '%s\n' "CREATE ../$library.tmp" "ADDLIB $library" 'SAVE' 'END' | ar -M
+            mv "../$library.tmp" "../$library"
+        done
+    )
     if [ -f "$NATIVE_BUILD_DIR/libhypr_audio.so" ]; then
         cp "$NATIVE_BUILD_DIR/libhypr_audio.so" "$NATIVE_DIR/build/libhypr_audio.so"
         cp "$NATIVE_BUILD_DIR/libhypr_audio.a" "$NATIVE_DIR/build/libhypr_audio.a"

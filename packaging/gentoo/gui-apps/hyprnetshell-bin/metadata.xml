@@ -10,7 +10,7 @@
     <flag name="bluetooth">Install BlueZ tools used for Bluetooth discovery and pairing</flag>
     <flag name="clipboard">Install wl-clipboard for clipboard history and non-screenshot copy actions</flag>
     <flag name="network">Install NetworkManager tools used for Wi-Fi management</flag>
-    <flag name="ocr">Install Tesseract for screenshot text recognition</flag>
+
     <flag name="power-profiles">Install power-profiles-daemon for power profile controls</flag>
   </use>
 </pkgmetadata>

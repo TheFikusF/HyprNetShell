@@ -54,7 +54,7 @@ You need:
 
 Wayland protocol XML files are vendored; no separate `wlr-protocols` package is needed.
 
-Native builds also require Python 3.12+ and `ar`. Upstream quirc publishes no release assets, so the build downloads v1.2 commit `542848dd6b9b0eaa9587bbf25b9bc67bd8a71fca`, verifies SHA-256 `bae99cf0debe866f2286f8491e39ab84e9187ba865d949f5616e36a560c791c6`, and compiles its four library source files as a PIC static archive. Only the first build needs access to `codeload.github.com`; verified downloads and build outputs are cached in `Native/build/`. Run `python3 scripts/build-static-libraries.py --quirc-only` to prepare it separately. The upstream ISC license is copied to `licenses/quirc/LICENSE` in managed build and publish outputs (including NativeAOT).
+Native builds also require Python 3.12+, `ar`, CMake and a C++ compiler. The first build downloads ZXing-C++ 2.3.0 and ncnn 20260113 from `codeload.github.com`, verifies their SHA-256 checksums and caches static archives in `Native/build/`. Run `python3 scripts/build-static-libraries.py --zxing-only` or use `--ncnn-only` to prepare either separately.
 
 From the repository root:
 
@@ -68,9 +68,15 @@ Run inside your Wayland session. `./build.sh help` lists all commands; `native` 
 
 The project native libraries use Clang with Meson's `debugoptimized` configuration (optimization enabled, debug symbols retained). Their Meson build tree lives in `Native/build/clang/`; `build.sh` copies the resulting shared/static libraries to `Native/build/` for managed builds and NativeAOT linking. This keeps existing GCC build metadata and cached publishing dependencies intact while switching compilers. The native build deliberately selects Clang regardless of `CC`.
 
+### Screenshot tools
+
+Press **Shift+PrtScr** and click to copy a pixel as `#RRGGBB`. Drag to copy QR content or, if no QR is found, recognized text. The notification also lets you copy the selection’s average RGB color, even when recognition finds nothing. Hovering a popup resets its timeout. Applications using the screenshot portal’s `PickColor` receive normalized RGB directly without changing the clipboard.
+
+OCR runs locally on the CPU using ncnn. The executable embeds the PP-OCRv6-Tiny detector, recognizer and dictionary from `assets/ocr/ppocr-v6-tiny/`. To regenerate the FP32 models, install the Python dependencies listed in `scripts/download-ppocr-v6-tiny.py` and run it with `--verify` to compare ncnn against the intermediate ONNX exports. Normal builds and inference do not require ONNX Runtime. Build and publish outputs include notices under `licenses/ppocr-v6-tiny/`, `licenses/ncnn/` and `licenses/zxing-cpp/`.
+
 ### NativeAOT static libraries
 
-NativeAOT publishes statically link our Wayland and audio libraries, SQLite, SkiaSharp, HarfBuzzSharp, and quirc into the executable. Regular managed builds continue using shared libraries.
+NativeAOT publishes statically link our Wayland and audio libraries, SQLite, SkiaSharp, HarfBuzzSharp, ZXing-C++ and ncnn into the executable. Managed builds use `libhypr_qr.so` and `libhypr_ocr.so`, with ZXing-C++ and ncnn linked into their respective bridges.
 
 Publishing additionally requires Python 3.12 or newer, Clang/Clang++, `ar`, Fontconfig development files, and WirePlumber 0.5 development files (mandatory for AOT). `scripts/build-static-libraries.py` downloads version-pinned SQLite, SkiaSharp, and HarfBuzz sources and Skia's pinned image/font dependencies into the ignored `Native/build/` directory. If GN is not installed, it downloads a GN binary there. The first publish needs network access and can take several minutes; later builds reuse those downloads and incremental native outputs. To prepare the archives separately or limit compilation parallelism:
 

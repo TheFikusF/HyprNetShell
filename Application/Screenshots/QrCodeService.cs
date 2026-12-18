@@ -36,7 +36,7 @@ internal static class QrCodeService
             scanner = NativeMethods.hypr_qr_scan(pixels, width, height);
             if (scanner == IntPtr.Zero)
             {
-                throw new InvalidOperationException("quirc could not allocate the QR scanner.");
+                throw new InvalidOperationException("ZXing-C++ could not scan the QR selection.");
             }
 
             var results = new List<string>();
@@ -48,12 +48,12 @@ internal static class QrCodeService
                     out var eci, out var dataType);
                 if (length < 0 || length > payload.Length)
                 {
-                    throw new InvalidOperationException("Invalid quirc decoder result.");
+                    throw new InvalidOperationException("Invalid ZXing-C++ decoder result.");
                 }
 
                 if (length == 0)
                 {
-                    AppLogger.Warning("Screenshots", "quirc could not decode a detected QR code.");
+                    AppLogger.Warning("Screenshots", "ZXing-C++ could not decode a detected QR code.");
                     continue;
                 }
 
@@ -88,7 +88,7 @@ internal static class QrCodeService
         catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException
             or InvalidOperationException or OverflowException)
         {
-            AppLogger.Warning("Screenshots", "QR scanning failed; falling back to OCR. Rebuild the native quirc backend.", exception);
+            AppLogger.Warning("Screenshots", "QR scanning failed; falling back to OCR. Rebuild the native QR backend.", exception);
             return null;
         }
         finally

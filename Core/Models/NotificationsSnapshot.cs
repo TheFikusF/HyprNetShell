@@ -27,6 +27,10 @@ public sealed record NotificationSnapshot(
     DateTime PopupUntil)
 {
     internal bool ShowCopyActions { get; init; }
+    internal TimeSpan? PopupDuration { get; init; }
 }
 
 public sealed record NotificationActionSnapshot(string Key, string Label);
+
+/// <summary>An in-process action invoked synchronously on the shell UI thread.</summary>
+public sealed record ShellNotificationAction(string Key, string Label, Action Invoke);

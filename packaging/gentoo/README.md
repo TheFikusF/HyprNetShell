@@ -73,8 +73,10 @@ sudo emerge --ask gui-apps/hyprnetshell-bin
 All feature USE flags are enabled by default. Disable integrations you do not need in `/etc/portage/package.use/hyprnetshell`, for example:
 
 ```text
-gui-apps/hyprnetshell-bin -ocr
+gui-apps/hyprnetshell-bin -bluetooth
 ```
+
+OCR uses embedded models and statically linked ncnn. Remove any `ocr` or `-ocr` entries from package.use.
 
 The former `wallpaper` USE flag has been removed; remove `wallpaper` or `-wallpaper` from existing package.use entries. Built-in wallpaper and color-temperature support do not require a USE flag.
 

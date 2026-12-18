@@ -4,19 +4,22 @@ using HyprNetShell.Core.Features.Portals;
 using HyprNetShell.Core.Logging;
 using HyprNetShell.Core.Bar;
 using HyprNetShell.Core.Features.System;
+using HyprNetShell.Core.Models;
 using HyprNetShell.Native.Managed;
 using HyprNetShell.Rendering;
 using HyprNetShell.Rendering.Primitives;
-using System.Runtime.Versioning;
+
 
 namespace HyprNetShell.Application.Screenshots;
 
 internal sealed class ScreenshotController
 {
+
     private sealed class Selection(ulong outputId, ScreenshotMode mode)
     {
         internal ulong OutputId { get; } = outputId;
         internal ScreenshotMode Mode { get; } = mode;
+        internal bool OverlayDrawn { get; set; }
         internal bool HasStart { get; set; }
         internal bool WasPointerDown { get; set; }
         internal float StartX { get; set; }
@@ -28,11 +31,19 @@ internal sealed class ScreenshotController
     private readonly record struct FullOutput;
     private readonly record struct SelectedArea(SelectionRect Rect);
     private readonly record struct SelectedAreaOcr(SelectionRect Rect);
-    private union CompletedCapture(FullOutput, SelectedArea, SelectedAreaOcr);
+    private readonly record struct SelectedPixel(SelectionRect Point);
+    private union CompletedCapture(FullOutput, SelectedArea, SelectedAreaOcr, SelectedPixel);
     private readonly record struct CaptureRequest(ulong OutputId, CompletedCapture Capture);
     private readonly record struct SelectionRect(float X, float Y, float Width, float Height, int SurfaceWidth, int SurfaceHeight);
 
-    private sealed record PortalCapture(bool Interactive, CancellationToken Token, TaskCompletionSource<PortalResponse> Completion);
+    private enum PortalCaptureKind
+    {
+        FullOutput,
+        Area,
+        Color,
+    }
+
+    private sealed record PortalCapture(PortalCaptureKind Kind, CancellationToken Token, TaskCompletionSource<PortalResponse> Completion);
 
     private readonly ConcurrentQueue<PortalCapture> _portalRequests = new();
     private PortalCapture? _portalCapture;
@@ -46,10 +57,17 @@ internal sealed class ScreenshotController
 
     internal bool IsSelecting(ulong outputId) => _selection?.OutputId == outputId;
 
-    internal async Task<PortalResponse> CaptureForPortalAsync(bool interactive, CancellationToken cancellationToken)
+    internal Task<PortalResponse> CaptureForPortalAsync(bool interactive, CancellationToken cancellationToken) =>
+        EnqueuePortalCaptureAsync(interactive ? PortalCaptureKind.Area : PortalCaptureKind.FullOutput, cancellationToken);
+
+    internal Task<PortalResponse> PickColorForPortalAsync(CancellationToken cancellationToken) =>
+        EnqueuePortalCaptureAsync(PortalCaptureKind.Color, cancellationToken);
+
+    private async Task<PortalResponse> EnqueuePortalCaptureAsync(PortalCaptureKind kind, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var completion = new TaskCompletionSource<PortalResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _portalRequests.Enqueue(new PortalCapture(interactive, cancellationToken, completion));
+        _portalRequests.Enqueue(new PortalCapture(kind, cancellationToken, completion));
         return await completion.Task.WaitAsync(cancellationToken);
     }
 
@@ -83,18 +101,19 @@ internal sealed class ScreenshotController
 
                 services.Overview.Close();
                 _portalCapture = request;
-                if (request.Interactive)
+                if (request.Kind == PortalCaptureKind.FullOutput)
                 {
-                    _selection = new Selection(target, ScreenshotMode.Full);
+                    _pendingCapture = new CaptureRequest(target, new FullOutput());
                 }
                 else
                 {
-                    _pendingCapture = new CaptureRequest(target, new FullOutput());
+                    _selection = new Selection(target, ScreenshotMode.Full);
                 }
 
                 return;
             }
         }
+
         while (services.TryTakeScreenshotRequest(out var mode))
         {
             services.Overview.Close();
@@ -134,6 +153,19 @@ internal sealed class ScreenshotController
         var input = output.Input;
         _pointerX = input.PointerX;
         _pointerY = input.PointerY;
+        if (_portalCapture is { Kind: PortalCaptureKind.Color })
+        {
+            // Ignore input collected before the picker overlay was first rendered.
+            if (selection.OverlayDrawn && input.HasPointer && input.PointerPressed)
+            {
+                var point = new SelectionRect(input.PointerX, input.PointerY, 0, 0, output.Width, output.Height);
+                _pendingCapture = new CaptureRequest(selection.OutputId, new SelectedPixel(point));
+                _selection = null;
+            }
+
+            return;
+        }
+
         if (input.HasPointer && input.PointerPressed)
         {
             selection.StartX = input.PointerX;
@@ -143,7 +175,7 @@ internal sealed class ScreenshotController
             selection.HasStart = true;
         }
 
-        if (selection.HasStart && input.HasPointer && input.PointerDown)
+        if (selection.HasStart && input.HasPointer && (input.PointerDown || selection.Mode == ScreenshotMode.Ocr))
         {
             selection.EndX = input.PointerX;
             selection.EndY = input.PointerY;
@@ -163,6 +195,11 @@ internal sealed class ScreenshotController
                     : new SelectedArea(rect);
                 _pendingCapture = new CaptureRequest(selection.OutputId, capture);
             }
+            else if (selection.Mode == ScreenshotMode.Ocr && input.HasPointer && width < 2 && height < 2)
+            {
+                var point = new SelectionRect(selection.StartX, selection.StartY, 0, 0, output.Width, output.Height);
+                _pendingCapture = new CaptureRequest(selection.OutputId, new SelectedPixel(point));
+            }
             else
             {
                 FinishPortal(PortalResponse.Cancelled);
@@ -179,6 +216,15 @@ internal sealed class ScreenshotController
     {
         if (_selection is not { } selection || selection.OutputId != outputId)
         {
+            return;
+        }
+
+        if (_portalCapture is { Kind: PortalCaptureKind.Color })
+        {
+            selection.OverlayDrawn = true;
+            var marker = new Rect(_pointerX - 6, _pointerY - 6, 12, 12);
+            renderer.StrokeRect(marker, 3, Color.Black);
+            renderer.StrokeRect(marker, 1, Color.White);
             return;
         }
 
@@ -202,7 +248,10 @@ internal sealed class ScreenshotController
         renderer.FillRect(new Rect(_pointerX, _pointerY, 2, 2), Color.White);
     }
 
-    internal void ProcessPendingCapture(HyprLayer layer, StatusBarServices services)
+    internal void ProcessPendingCapture(
+        HyprLayer layer,
+        StatusBarServices services,
+        Action<string, string, string, IReadOnlyList<ShellNotificationAction>> showCaptureResult)
     {
         if (_pendingCapture is not { } request)
         {
@@ -213,37 +262,67 @@ internal sealed class ScreenshotController
 
         try
         {
+            _portalCapture?.Token.ThrowIfCancellationRequested();
             var image = layer.CaptureOutput(request.OutputId)
                 ?? throw new InvalidOperationException("The compositor did not provide a screenshot frame.");
             var (x, y, width, height) = request.Capture switch {
                 FullOutput => (0, 0, image.Width, image.Height),
                 SelectedArea area => ResolveCrop(image, area.Rect),
                 SelectedAreaOcr area => ResolveCrop(image, area.Rect),
+                SelectedPixel pixel => ResolveCrop(image, pixel.Point),
             };
-            if (request.Capture is SelectedAreaOcr)
+            if (request.Capture is SelectedPixel)
             {
-                var qrText = QrCodeService.TryRecognize(image, x, y, width, height);
-                var text = qrText ?? OcrService.TryRecognize(image, x, y, width, height);
-                if (string.IsNullOrWhiteSpace(text))
+                var pixel = ScreenshotColor.ReadPixel(image, x, y);
+                if (_portalCapture is { Kind: PortalCaptureKind.Color } picker)
                 {
-                    services.ShowShellNotification(
-                        "Nothing recognized",
-                        "No QR code or text was recognized. QR scanning requires libzbar; OCR requires libtesseract and English language data.",
-                        "camera");
+                    picker.Token.ThrowIfCancellationRequested();
+                    FinishPortal(new PortalResponse(0, []) {
+                        Color = new PortalColor(pixel.Red / 255d, pixel.Green / 255d, pixel.Blue / 255d),
+                    });
                     return;
                 }
 
-                var bytes = Encoding.UTF8.GetBytes(text);
-                if (!services.CopyWithoutClipboardNotification(bytes,
-                        () => layer.SetClipboard(bytes, "text/plain;charset=utf-8")))
+                var color = pixel.ToHex();
+                if (!TryCopyText(layer, services, color))
                 {
                     throw new InvalidOperationException("The compositor does not provide native clipboard control.");
                 }
 
-                services.ShowShellNotification(
-                    qrText is null ? "Text copied" : "QR code copied",
-                    qrText is null ? "Recognized text was copied to the clipboard." : "Decoded QR content was copied to the clipboard.",
-                    "copy");
+                services.ShowShellNotification("Color copied", color, "copy");
+                return;
+            }
+
+            if (request.Capture is SelectedAreaOcr)
+            {
+                var color = ScreenshotColor.Mean(image, x, y, width, height);
+                var copyColor = new ShellNotificationAction("copy-color", $"Copy mean color: {color}",
+                    () => CopyCaptureValue(layer, services, color));
+                var qrText = QrCodeService.TryRecognize(image, x, y, width, height);
+                var text = qrText ?? OcrService.TryRecognize(image, x, y, width, height);
+                var colorSummary = $"Mean color: {color}";
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    showCaptureResult(
+                        "Nothing recognized",
+                        $"No QR code or text was recognized.\n{colorSummary}",
+                        "camera",
+                        [copyColor]);
+                    return;
+                }
+
+                var copiedText = TryCopyText(layer, services, text);
+                if (!copiedText)
+                {
+                    AppLogger.Warning("Screenshot", "Could not copy recognized content: native clipboard control is unavailable");
+                }
+
+                showCaptureResult(
+                    qrText is null ? (copiedText ? "Text copied" : "Text recognized") : (copiedText ? "QR code copied" : "QR code decoded"),
+                    copiedText ? $"Copied to the clipboard.\n{colorSummary}" : $"Clipboard control is unavailable.\n{colorSummary}",
+                    "copy",
+                    [new ShellNotificationAction("copy-text", qrText is null ? "Copy text" : "Copy QR content",
+                        () => CopyCaptureValue(layer, services, text)), copyColor]);
                 return;
             }
 
@@ -291,6 +370,7 @@ internal sealed class ScreenshotController
                 return;
             }
 
+            AppLogger.Warning("Screenshot", "Screenshot capture failed", exception);
             services.ShowShellNotification("Screenshot failed", exception.Message, "camera");
         }
     }
@@ -315,6 +395,22 @@ internal sealed class ScreenshotController
         _pendingCapture = null;
         _selection = null;
         portal.Completion.TrySetResult(response);
+    }
+
+    private static bool TryCopyText(HyprLayer layer, StatusBarServices services, string value)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        return services.CopyWithoutClipboardNotification(bytes,
+            () => layer.SetClipboard(bytes, "text/plain;charset=utf-8"));
+    }
+
+    private static void CopyCaptureValue(HyprLayer layer, StatusBarServices services, string value)
+    {
+        if (!TryCopyText(layer, services, value))
+        {
+            AppLogger.Warning("Screenshot", "Could not copy screenshot result: native clipboard control is unavailable");
+            services.ShowShellNotification("Copy failed", "The compositor does not provide native clipboard control.", "copy");
+        }
     }
 
     private static (int X, int Y, int Width, int Height) ResolveCrop(
