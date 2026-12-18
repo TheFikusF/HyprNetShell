@@ -157,16 +157,13 @@ internal sealed class ApplicationLauncherTab(
     internal static BoxNode BuildApplicationRow(
         DesktopApplication application,
         bool selected,
-        ApplicationSelectionColumn selectedColumn,
+        int selectedAction,
         ApplicationButtonState entryState,
         AppIconResolver icons, Action activateDefault,
         Action<int> activateAction,
         SvgAsset? fallbackIcon = null)
     {
-        var actionsSelected = selected &&
-                              application.Actions.Count > 0 &&
-                              selectedColumn == ApplicationSelectionColumn.Actions;
-        var entrySelected = selected && !actionsSelected;
+        var entrySelected = selected && selectedAction < 0;
         var iconPath = string.IsNullOrWhiteSpace(application.Icon)
             ? null
             : icons.TryResolveIcon(application.Icon);
@@ -183,10 +180,10 @@ internal sealed class ApplicationLauncherTab(
                     VerticalAlignment = ItemsAlignment.Center,
                     OnClick = activateDefault,
                     IsHovered = entryState.Hovered,
-                    Style = ModulesCommon.ModuleStyle(entryState.Background) with
+                    Style = ModulesCommon.ModuleStyle(selectedAction >= 0 ? ThemeManager.Current.Panel : entryState.Background) with
                     {
                         BorderRadius = 8,
-                        BorderWidth = selected ? ThemeManager.Current.Border.Width : 0,
+                        BorderWidth = entrySelected ? ThemeManager.Current.Border.Width : 0,
                         Padding = new Insets(16, 10),
                         Spacing = 14,
                     },
@@ -211,8 +208,7 @@ internal sealed class ApplicationLauncherTab(
                 ..application.Actions.Select((action, actionIndex) => BuildApplicationAction(
                     action,
                     actionIndex,
-                    actionsSelected,
-                    selected,
+                    actionIndex == selectedAction,
                     entryState, () => activateAction(actionIndex))),
             ],
         };
@@ -221,11 +217,10 @@ internal sealed class ApplicationLauncherTab(
     private static BoxNode BuildApplicationAction(
         DesktopAction action,
         int actionIndex,
-        bool actionsSelected,
-        bool entrySelected,
+        bool selected,
         ApplicationButtonState entryState, Action activate)
     {
-        var selected = actionsSelected && actionIndex == entryState.ActionIndex;
+
         var state = entryState.Actions
             .GetState(actionIndex, ThemeManager.Current.Panel)
             .UpdateColor(selected ? ThemeManager.Current.Active : ThemeManager.Current.Panel);
@@ -234,7 +229,7 @@ internal sealed class ApplicationLauncherTab(
             IsHovered = state.Hovered,
             Style = ModulesCommon.ModuleStyle(state.Background) with {
                 BorderRadius = 8,
-                BorderWidth = entrySelected ? ThemeManager.Current.Border.Width : 0,
+                BorderWidth = selected ? ThemeManager.Current.Border.Width : 0,
                 Padding = selected ? new Insets(16, 10) : new Insets(4, 10),
                 Spacing = 8,
             },

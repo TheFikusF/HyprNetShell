@@ -17,9 +17,9 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
 {
     private const int MAX_URI_LENGTH = 8192;
     private readonly AuthenticatorService _service = new();
-    private readonly Dictionary<string, ModulesCommon.BoxState> _states = [];
+    private readonly RowActions _rows = new();
     private readonly Dictionary<string, ActionButton> _buttons = [];
-    private readonly Dictionary<string, AnimatedIconButton> _removeButtons = [];
+
     private readonly TextInputCoordinator.Input _searchInput = inputs.Create(
         "", "", "Search authenticator accounts...", 512, alwaysActive: true);
     private readonly TextInputCoordinator.Input _importInput = inputs.Create(
@@ -37,6 +37,8 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
     private int _selectedIndex;
     private int _firstIndex;
     private bool _importMode;
+    private AuthenticatorAccountSnapshot? _exportAccount;
+    private RawImageData? _exportQr;
     private bool _disposed;
 
     public string Id => "authenticator";
@@ -55,6 +57,8 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
         _passwordStatus = "";
         _copyStatus = "";
         _importMode = false;
+        ClearExport();
+        _rows.Reset();
         _selectedIndex = 0;
         _firstIndex = 0;
         ClearPassword();
@@ -72,14 +76,9 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
         SetImportMode(false);
         inputs.Configure(_searchInput, _ =>
         {
+            _rows.Reset();
             _selectedIndex = 0;
             _firstIndex = 0;
-        }, submit: _ =>
-        {
-            ActivateSelection();
-            inputs.SetValue(_searchInput, "");
-            closeDialog();
-            return false;
         });
         inputs.Configure(_importInput, submit: _ =>
         {
@@ -94,10 +93,10 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
 
     public void MoveSelection(SelectionDirection direction)
     {
-        if (_unlocked && !_importMode && direction is SelectionDirection.Up or SelectionDirection.Down)
+        if (_unlocked && !_importMode && _exportAccount is null)
         {
-            BoundedListUi.MoveSelection(ref _selectedIndex, ref _firstIndex,
-                direction == SelectionDirection.Up ? -1 : 1, FilterAccounts().Count);
+            var accounts = FilterAccounts();
+            _rows.Move(direction, ref _selectedIndex, ref _firstIndex, accounts.Count, index => AccountActions(accounts[index]));
         }
     }
 
@@ -109,6 +108,12 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
             return;
         }
 
+        if (_exportAccount is not null)
+        {
+            ConfirmExport();
+            return;
+        }
+
         if (_importMode)
         {
             SubmitImport();
@@ -117,14 +122,30 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
 
         var accounts = FilterAccounts();
         BoundedListUi.Normalize(ref _selectedIndex, ref _firstIndex, accounts.Count);
-        if (accounts.Count > 0)
+        if (accounts.Count == 0)
         {
-            _ = CopyAccountAsync(accounts[_selectedIndex]);
+            return;
         }
+
+        var account = accounts[_selectedIndex];
+        if (_rows.TryActivate(_selectedIndex, AccountActions(account)) || CodeCopy.IsBusy(account.Id))
+        {
+            return;
+        }
+
+        _ = CopyAccountAsync(account, retry: CodeCopy.CanRetry(account.Id));
+        inputs.SetValue(_searchInput, "");
+        closeDialog();
     }
 
     public bool HandleEscape()
     {
+        if (_exportAccount is not null)
+        {
+            CancelExport();
+            return true;
+        }
+
         if (!_importMode)
         {
             return false;
@@ -188,6 +209,30 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
                     new TextNode(_authentication is not null ? "Verifying…" : _passwordStatus),
                     ActionButton.Build(_buttons, "unlock", "Unlock", SubmitPassword, Icons.Lock,
                         _authentication is null && _passwordLength > 0),
+                ],
+            };
+        }
+
+        if (_exportAccount is { } export)
+        {
+            var label = string.IsNullOrEmpty(export.Issuer) ? export.Account : $"{export.Issuer} · {export.Account}";
+            return new BoxNode(new Style { Spacing = 14 }) {
+                Direction = Direction.Vertical,
+                HorizontalAlignment = ItemsAlignment.Center,
+                Children =
+                [
+                    ModulesCommon.BuildTextWithIcon(Icons.QrCode, $"Export {label}", maxTextWidth: 480),
+                    _exportQr is null
+                        ? MainDialogTabUi.BuildMessage("QR unavailable. Copy the setup URI instead.")
+                        : QrCodeView.Build(_exportQr),
+                    new TextNode("Anyone with this QR code or setup URI can generate your codes. Only scan with a trusted authenticator. Clipboard managers may retain copied secrets.", color: ThemeManager.Current.Text.MutedColor, maxWidth: 520, wrapping: TextWrapping.Wrap),
+                    new BoxNode(Style.Spacer) {
+                        Children =
+                        [
+                            ActionButton.Build(_buttons, "export-cancel", "Back · Esc", CancelExport, style: MainDialogTabUi.ButtonStyle),
+                            ActionButton.Build(_buttons, "export-confirm", "Copy setup URI · Enter", ConfirmExport, Icons.Copy, !_service.IsBusy, MainDialogTabUi.ButtonStyle),
+                        ],
+                    },
                 ],
             };
         }
@@ -291,55 +336,101 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
             $"{account.Issuer} {account.Account}".Contains(_searchInput.Value, StringComparison.OrdinalIgnoreCase))
         .ToArray();
 
-    private Node BuildAccount(AuthenticatorAccountSnapshot account, int index)
+    private void BeginExport(AuthenticatorAccountSnapshot account)
     {
-        var selected = index == _selectedIndex;
-        var state = _states.GetState(account.Id, ThemeManager.Current.Panel)
-            .UpdateColor(selected ? ThemeManager.Current.Active : ThemeManager.Current.Panel);
-        if (!_removeButtons.TryGetValue(account.Id, out var removeButton))
+        var uri = _service.ExportUri(account.Id);
+        if (uri is null)
         {
-            removeButton = new AnimatedIconButton();
-            _removeButtons[account.Id] = removeButton;
+            _copyStatus = "Account unavailable. Refresh and retry.";
+            return;
         }
 
-        return new BoxNode(Style.Spacer) {
-            HorizontalAlignment = ItemsAlignment.Stretch,
-            VerticalAlignment = ItemsAlignment.Center,
-            IsHoveredThrough = state.Hovered,
-            Style = ModulesCommon.ModuleStyle(state.Background) with {
-                Padding = new Insets(16, 8),
-                BorderRadius = 8,
-                BorderWidth = selected ? ThemeManager.Current.Border.Width : 0,
-                Spacing = 8,
-            },
-            OptionalChildren =
-            [
-                new BoxNode(Style.Spacer)
-                {
-                    Flex = 1,
-                    Direction = Direction.Vertical,
-                    HorizontalAlignment = ItemsAlignment.Stretch,
-                    Children =
-                    [
-                        new TextNode(account.Issuer, maxWidth: 360),
-                        new TextNode(account.Account, maxWidth: 360),
-                    ],
-                },
-                ActionButton.Build(_buttons, $"copy-{account.Id}", account.Type == "hotp" ? "Generate & copy" : account.Code, () =>
-                {
-                    _selectedIndex = index;
-                    ActivateSelection();
-                }, Icons.Clipboard, !CodeCopy.IsBusy(account.Id) && !CodeCopy.CanRetry(account.Id)),
-                account.Type == "hotp" && CodeCopy.CanRetry(account.Id)
-                    ? ActionButton.Build(_buttons, $"retry-copy-{account.Id}", "Retry copy",
-                        () => _ = CopyAccountAsync(account, retry: true), Icons.Clipboard, !CodeCopy.IsBusy(account.Id))
-                    : null,
-                account.Type == "totp" ? BuildCountdown(account) : null,
-                removeButton.Build(Icons.Delete, selected || state.Hovered.Value,
-                    () => StartOperation(() => _service.RemoveAsync(account.Id)), !_service.IsBusy),
-            ],
-        };
+        inputs.Deactivate();
+        _exportAccount = account;
+        try
+        {
+            _exportQr = QrCodeView.Create(uri, "authenticator-export");
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Warning("Authenticator", $"Could not generate the setup QR code ({exception.GetType().Name}). Use the setup URI instead.");
+        }
     }
+
+    private void ClearExport()
+    {
+        if (_exportQr is { } image && System.Runtime.InteropServices.MemoryMarshal.TryGetArray(image.RgbaPixels, out var pixels))
+        {
+            CryptographicOperations.ZeroMemory(pixels.AsSpan());
+        }
+
+        _exportQr = null;
+        _exportAccount = null;
+    }
+
+    private void CancelExport()
+    {
+        ClearExport();
+        _rows.Reset();
+        inputs.Activate(_searchInput);
+    }
+
+    private void ConfirmExport()
+    {
+        if (!_unlocked || _exportAccount is not { } account || _service.IsBusy)
+        {
+            return;
+        }
+
+        CancelExport();
+        var uri = _service.ExportUri(account.Id);
+        if (uri is null)
+        {
+            _copyStatus = "Account unavailable. Refresh and retry.";
+            return;
+        }
+
+        StartOperation(async () =>
+        {
+            _copyStatus = await clipboard.CopySensitiveTextAsync(uri)
+                ? "Setup URI copied. Clear your clipboard after importing."
+                : "Could not copy the setup URI. Check Wayland data-control support.";
+        });
+    }
+
+    private RowAction[] AccountActions(AuthenticatorAccountSnapshot account) =>
+    [
+        new RowAction(Icons.Export, () => BeginExport(account), !_service.IsBusy && !CodeCopy.IsBusy(account.Id)),
+        new RowAction(Icons.Delete, () =>
+        {
+            _rows.Reset();
+            StartOperation(() => _service.RemoveAsync(account.Id));
+        }, !_service.IsBusy),
+    ];
+
+    private Node BuildAccount(AuthenticatorAccountSnapshot account, int index) =>
+        _rows.Build(index, index == _selectedIndex, AccountActions(account), null,
+            new BoxNode(Style.Spacer) {
+                Flex = 1,
+                Direction = Direction.Vertical,
+                HorizontalAlignment = ItemsAlignment.Stretch,
+                Children =
+                [
+                    new TextNode(account.Issuer, maxWidth: 360),
+                    new TextNode(account.Account, maxWidth: 360),
+                ],
+            },
+            ActionButton.Build(_buttons, $"copy-{account.Id}", account.Type == "hotp" ? "Generate & copy" : account.Code, () =>
+            {
+                _rows.Reset();
+                _selectedIndex = index;
+                _ = CopyAccountAsync(account);
+            }, Icons.Clipboard, !CodeCopy.IsBusy(account.Id) && !CodeCopy.CanRetry(account.Id)),
+            account.Type == "hotp" && CodeCopy.CanRetry(account.Id)
+                ? ActionButton.Build(_buttons, $"retry-copy-{account.Id}", "Retry copy",
+                    () => _ = CopyAccountAsync(account, retry: true), Icons.Clipboard, !CodeCopy.IsBusy(account.Id))
+                : null,
+            account.Type == "totp" ? BuildCountdown(account) : null);
 
     private static Node BuildCountdown(AuthenticatorAccountSnapshot account)
     {
@@ -399,6 +490,7 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
     private void SetImportMode(bool enabled)
     {
         inputs.SetValue(_importInput, "");
+        _rows.Reset();
         _importMode = enabled;
         inputs.Activate(enabled ? _importInput : _searchInput);
     }

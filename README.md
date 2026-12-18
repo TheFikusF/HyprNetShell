@@ -100,6 +100,22 @@ Runtime integrations use tools such as `hyprctl`, `socat`, `wpctl`, `nmcli`, `bl
 
 **Gentoo:** see [`packaging/gentoo/`](packaging/gentoo/README.md) for the binary ebuild, overlay setup, runtime dependencies, and lock-screen PAM policy.
 
+## Notes and MCP
+
+Add **Notes** to a custom window in Settings if it isn't already present. Create tags and choose their colors in **Manage tags**. **Archived** hides notes from the default list; **Private** blocks MCP reads and updates, even by ID. Notes, tags and tool permissions live in `$XDG_DATA_HOME/hyprnetshell/history.db` (default `~/.local/share/hyprnetshell/history.db`) alongside clipboard and notification history. Private is an MCP access rule, not encryption.
+
+Enable tools individually in **Settings → MCP**. Both default to off. The shell serves MCP using the C# SDK over `$XDG_RUNTIME_DIR/hyprnetshell/mcp.sock`, not TCP. Any process running as your user can use enabled tools. For a stdio client, use the executable shown in Settings with `--mcp` while the shell is running, for example:
+
+```json
+{
+  "mcpServers": {
+    "hyprnetshell": { "command": "/absolute/path/to/HyprNetShell", "args": ["--mcp"] }
+  }
+}
+```
+
+`read_notes` accepts `tag` and `includeArchived` (default false). `write_note` takes `text`, optional existing `tags`, and an optional `id` to replace a note. Omitting tags preserves them on updates. Permissions apply to every call; reconnect clients that cache tool lists.
+
 ## Logs
 
 Logs are sent directly to the systemd journal with the identifier `hyprnetshell`, including when launched directly from Hyprland.

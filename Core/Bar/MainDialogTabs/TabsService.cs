@@ -15,6 +15,7 @@ internal sealed class TabsService : IDisposable
     internal TextInputCoordinator Inputs { get; }
 
     internal TabsService(
+        HistoryStore history,
         ClipboardHistoryService clipboardHistory,
         KdeConnectService kdeConnect,
         IHyprctl hyprctl,
@@ -42,6 +43,7 @@ internal sealed class TabsService : IDisposable
             new SolitaireTab(),
             new MinesweeperTab(),
             new ClipboardManagerTab(clipboardHistory, kdeConnect, closeDialog, Inputs),
+            new NotesTab(history, Inputs),
             new NotificationsTab(notifications, Inputs),
             new KdeConnectTab(kdeConnect),
             new WallpapersTab(wallpapers, closeDialog, Inputs),

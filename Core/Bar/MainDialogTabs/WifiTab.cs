@@ -336,11 +336,7 @@ internal sealed class WifiTab : IMainDialogTab, IDisposable
             new TextNode("Scan to connect to this Wi-Fi network", color: ThemeManager.Current.Text.MutedColor),
             qrImage is null
                 ? BuildMessage("Reading network credentials...")
-                : new BoxNode
-                {
-                    Style = new Style { BackgroundColor = Color.White, Padding = 12, BorderRadius = 8 },
-                    Children = [new ImageNode(qrImage, 320, 320)],
-                },
+                : QrCodeView.Build(qrImage),
             ActionButton.Build(_buttonStates, "share-back", "Back", CancelShare, style: MainDialogTabUi.ButtonStyle),
         ],
     };
@@ -494,7 +490,7 @@ internal sealed class WifiTab : IMainDialogTab, IDisposable
             _status = null;
             if (!IsSecured(network))
             {
-                _qrImage = CreateQrImage(CreateWifiPayload(network, ""));
+                _qrImage = QrCodeView.Create(CreateWifiPayload(network, ""), "wifi-share");
                 return;
             }
 
@@ -512,7 +508,7 @@ internal sealed class WifiTab : IMainDialogTab, IDisposable
     {
         var result = await service.ReadWifiPasswordAsync(connectionName, _lifetime.Token);
         var qrImage = result.Success && result.Password is not null
-            ? CreateQrImage(CreateWifiPayload(network, result.Password))
+            ? QrCodeView.Create(CreateWifiPayload(network, result.Password), "wifi-share")
             : null;
         lock (_stateLock)
         {
@@ -531,44 +527,6 @@ internal sealed class WifiTab : IMainDialogTab, IDisposable
         }
     }
 
-    private static RawImageData CreateQrImage(string payload)
-    {
-        const int QUIET_ZONE_MODULES = 4;
-        const int PIXELS_PER_MODULE = 8;
-
-        using var generator = new QRCodeGenerator();
-        using var data = generator.CreateQrCode(payload, QRCodeGenerator.ECCLevel.Q);
-        var moduleCount = data.ModuleMatrix.Count;
-        var imageSize = (moduleCount + QUIET_ZONE_MODULES * 2) * PIXELS_PER_MODULE;
-        var pixels = new byte[imageSize * imageSize * 4];
-        Array.Fill(pixels, byte.MaxValue);
-
-        for (var moduleY = 0; moduleY < moduleCount; moduleY++)
-        {
-            for (var moduleX = 0; moduleX < moduleCount; moduleX++)
-            {
-                if (!data.ModuleMatrix[moduleY][moduleX])
-                {
-                    continue;
-                }
-
-                var startX = (moduleX + QUIET_ZONE_MODULES) * PIXELS_PER_MODULE;
-                var startY = (moduleY + QUIET_ZONE_MODULES) * PIXELS_PER_MODULE;
-                for (var pixelY = 0; pixelY < PIXELS_PER_MODULE; pixelY++)
-                {
-                    for (var pixelX = 0; pixelX < PIXELS_PER_MODULE; pixelX++)
-                    {
-                        var offset = ((startY + pixelY) * imageSize + startX + pixelX) * 4;
-                        pixels[offset] = 0;
-                        pixels[offset + 1] = 0;
-                        pixels[offset + 2] = 0;
-                    }
-                }
-            }
-        }
-
-        return new RawImageData(imageSize, imageSize, pixels);
-    }
 
     private static string CreateWifiPayload(WifiNetworkSnapshot network, string password)
     {

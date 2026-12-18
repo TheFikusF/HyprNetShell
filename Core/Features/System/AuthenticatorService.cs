@@ -194,6 +194,29 @@ public sealed class AuthenticatorService : IDisposable
         return code;
     }
 
+    internal string? ExportUri(string id)
+    {
+        lock (_sync)
+        {
+            var account = _accounts.FirstOrDefault(entry => entry.Id == id);
+            if (_disposed || IsBusy || account is null)
+            {
+                return null;
+            }
+
+            var issuer = Uri.EscapeDataString(account.Issuer);
+            var label = Uri.EscapeDataString(account.Account);
+            if (issuer.Length > 0)
+            {
+                label = $"{issuer}:{label}";
+            }
+
+            var secret = Base32Encoding.ToString(account.Secret).TrimEnd('=');
+            var timing = account.Type == "hotp" ? $"counter={account.Counter}" : $"period={account.Period}";
+            return $"otpauth://{account.Type}/{label}?secret={secret}&issuer={issuer}&algorithm={account.Algorithm}&digits={account.Digits}&{timing}";
+        }
+    }
+
     public Task RemoveAsync(string id) => RunAsync("remove", async token =>
     {
         EnsureLoaded();

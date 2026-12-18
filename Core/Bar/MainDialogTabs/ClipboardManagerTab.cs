@@ -17,16 +17,10 @@ internal sealed class ClipboardManagerTab(
     Action closeDialog,
     TextInputCoordinator inputs) : IMainDialogTab
 {
-    private sealed class ClipboardButtonState : ModulesCommon.BoxState
-    {
-        public AnimatedIconButton Send { get; } = new();
-        public AnimatedIconButton Pin { get; } = new();
-        public AnimatedIconButton Delete { get; } = new();
-    }
 
     private const int FUZZY_SCORE_CUTOFF = 35;
 
-    private readonly Dictionary<string, ClipboardButtonState> _buttonsState = new();
+    private readonly RowActions _rows = new();
     private readonly ScrollbarNode.DragState _scrollbarDrag = new();
     private readonly TextInputCoordinator.Input _queryInput = inputs.Create(
         "", "", "Search clipboard history...", 4096, alwaysActive: true);
@@ -36,6 +30,7 @@ internal sealed class ClipboardManagerTab(
     private int _firstIndex;
     private int _selectedIndex;
     private int _loadedVersion = -1;
+    private bool _canSend;
     private HistoryDateRange _dateRange;
     private DropdownNode? _dateDropdown;
 
@@ -54,18 +49,17 @@ internal sealed class ClipboardManagerTab(
         RefreshEntries();
     }
 
-    public void MoveSelection(SelectionDirection direction)
-    {
-        if (direction is SelectionDirection.Up or SelectionDirection.Down)
-        {
-            BoundedListUi.MoveSelection(ref _selectedIndex, ref _firstIndex,
-                direction == SelectionDirection.Up ? -1 : 1, _filteredEntries.Count);
-        }
-    }
+    public void MoveSelection(SelectionDirection direction) =>
+        _rows.Move(direction, ref _selectedIndex, ref _firstIndex, _filteredEntries.Count, Actions);
 
     public void ActivateSelection()
     {
         if (_selectedIndex < 0 || _selectedIndex >= _filteredEntries.Count)
+        {
+            return;
+        }
+
+        if (_rows.TryActivate(_selectedIndex, Actions(_selectedIndex)))
         {
             return;
         }
@@ -76,6 +70,13 @@ internal sealed class ClipboardManagerTab(
 
     public Node Draw()
     {
+        var canSend = kdeConnect.Snapshot.Devices.Any(static device => device.IsPaired && device.IsReachable);
+        if (canSend != _canSend)
+        {
+            _canSend = canSend;
+            _rows.Reset();
+        }
+
         if (_loadedVersion != history.Version)
         {
             RefreshEntries();
@@ -110,66 +111,33 @@ internal sealed class ClipboardManagerTab(
         };
     }
 
-    private BoxNode BuildRow(ClipboardHistoryEntry entry, int index)
+    private RowAction[] Actions(int index)
     {
-        var selected = index == _selectedIndex;
-        var stateKey = $"{entry.MimeType}\0{entry.Hash}";
-        var state = _buttonsState.GetState(stateKey, ThemeManager.Current.Panel)
-            .UpdateColor(selected ? ThemeManager.Current.Active : ThemeManager.Current.Panel);
-        var active = selected || state.Hovered.Value;
-        var sendAvailable = entry.Image is null && kdeConnect.Snapshot.Devices.Any(
-            static device => device.IsPaired && device.IsReachable);
-        return new BoxNode {
-            HorizontalAlignment = ItemsAlignment.Stretch,
-            VerticalAlignment = ItemsAlignment.Center,
-            OnClick = () =>
-            {
-                if (state.Send.Hovered.Value || state.Pin.Hovered.Value || state.Delete.Hovered.Value)
-                {
-                    return;
-                }
+        var entry = _filteredEntries[index];
+        var pin = RowAction.Pin(entry.IsPinned, () => history.TogglePinned(entry));
+        var delete = new RowAction(Icons.Delete, () => history.Delete(entry));
+        if (entry.Image is null && _canSend)
+        {
+            return [new RowAction(Icons.Smartphone, () => _ = kdeConnect.SendClipboardTextAsync(Encoding.UTF8.GetString(entry.Data))), pin, delete];
+        }
 
-                _selectedIndex = index;
-                ActivateSelection();
-            },
-            IsHoveredThrough = state.Hovered,
-            Style = ModulesCommon.ModuleStyle(state.Background) with {
-                BorderRadius = 8,
-                BorderWidth = selected ? ThemeManager.Current.Border.Width : 0,
-                Padding = new Insets(16, 8),
-                Spacing = 14,
-            },
-            Children =
-            [
-                entry.Image is not null
-                    ? new ImageNode(entry.Image, 46, 46)
-                    : new ImageNode(Icons.Copy, 30, 30, ThemeManager.Current.Text),
-                new BoxNode
-                {
-                    Flex = 1,
-                    HorizontalAlignment = ItemsAlignment.Stretch,
-                    VerticalAlignment = ItemsAlignment.Center,
-                    Children = [new TextNode(DisplayPreview.Bound(entry.Preview), wrapping: TextWrapping.Wrap, maxLines: 5)],
-                },
-                new BoxNode(height: 32)
-                {
-                    VerticalAlignment = ItemsAlignment.Center,
-                    HorizontalAlignment = ItemsAlignment.End,
-                    Style = new Style(),
-                    Flex = 0,
-                    Children =
-                    [
-                        state.Send.Build(Icons.Smartphone, active && sendAvailable,
-                            () => _ = kdeConnect.SendClipboardTextAsync(Encoding.UTF8.GetString(entry.Data))),
-                        state.Pin.Build(entry.IsPinned && active ? Icons.PinOff : Icons.Pin,
-                            active || entry.IsPinned, () => history.TogglePinned(entry)),
-                        state.Delete.Build(Icons.Delete, active, () => history.Delete(entry)),
-                    ],
-                },
-            ],
-        };
+        return [pin, delete];
     }
 
+    private BoxNode BuildRow(ClipboardHistoryEntry entry, int index) =>
+        _rows.Build(index, index == _selectedIndex, Actions(index), () =>
+        {
+            _selectedIndex = index;
+            ActivateSelection();
+        }, entry.Image is not null
+            ? new ImageNode(entry.Image, 46, 46)
+            : new ImageNode(Icons.Copy, 30, 30, ThemeManager.Current.Text),
+            new BoxNode {
+                Flex = 1,
+                HorizontalAlignment = ItemsAlignment.Stretch,
+                VerticalAlignment = ItemsAlignment.Center,
+                Children = [new TextNode(DisplayPreview.Bound(entry.Preview), wrapping: TextWrapping.Wrap, maxLines: 5)],
+            });
 
     private DropdownNode BuildDateDropdown()
     {
@@ -216,6 +184,7 @@ internal sealed class ClipboardManagerTab(
                 .ThenByDescending(result => result.Score)
                 .Select(result => result.Entry)
                 .ToArray();
+        _rows.Reset();
         _firstIndex = 0;
         _selectedIndex = 0;
     }

@@ -75,6 +75,7 @@ public sealed class StatusBarServices : IDisposable
     private bool _disposed;
 
     internal HistoryStore History { get; }
+    internal ShellMcpServer Mcp { get; }
     internal TabsService Tabs { get; }
     internal CompositeWindowConfiguration CompositeWindowConfiguration { get; }
     internal CompositeWindowService CompositeWindows { get; }
@@ -130,6 +131,7 @@ public sealed class StatusBarServices : IDisposable
 
         WindowThumbnails = new WindowThumbnailService(windowThumbnailBackend);
         History = new HistoryStore();
+        Mcp = new ShellMcpServer(History);
         Hyprctl = new Hyprctl();
         Hyprland = new HyprlandService(Hyprctl);
 
@@ -166,6 +168,7 @@ public sealed class StatusBarServices : IDisposable
         Tray = new SniTrayService();
 
         Tabs = new TabsService(
+            History,
             ClipboardHistory,
             KdeConnect,
             Hyprctl,
@@ -493,6 +496,7 @@ public sealed class StatusBarServices : IDisposable
         UrlLauncher.Dispose();
         Hyprland.Dispose();
         Hyprctl.Dispose();
+        Mcp.Dispose();
         History.Dispose();
         AppConfigurationStore.Shared.Flush();
         _lifetime.Dispose();

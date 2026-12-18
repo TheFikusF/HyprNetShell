@@ -36,6 +36,7 @@ internal sealed class SettingsDialog : IDialogWindow, IDisposable
                 : []),
             new CalendarSourcesConfigurationTab(services.Calendar, _textInputs),
             new CompositeWindowsConfigurationTab(configuration, tabs, openCompositeWindow, _textInputs),
+            new McpConfigurationTab(services.History, services.Mcp, services.ClipboardHistory),
             new InfoConfigurationTab(services),
         ];
     }

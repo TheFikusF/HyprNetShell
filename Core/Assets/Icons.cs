@@ -14,6 +14,9 @@ public static partial class Icons
     [SvgAsset("assets/icons/lucide/wifi-off.svg")]
     public static partial SvgAsset WifiOff { get; }
 
+    [SvgAsset("assets/icons/lucide/file-output.svg")]
+    public static partial SvgAsset Export { get; }
+
     [SvgAsset("assets/icons/lucide/qr-code.svg")]
     public static partial SvgAsset QrCode { get; }
 
@@ -120,6 +123,9 @@ public static partial class Icons
 
     [SvgAsset("assets/icons/lucide/clipboard.svg")]
     public static partial SvgAsset Clipboard { get; }
+
+    [SvgAsset("assets/icons/lucide/notebook-pen.svg")]
+    public static partial SvgAsset Notes { get; }
 
     [SvgAsset("assets/icons/lucide/pin.svg")]
     public static partial SvgAsset Pin { get; }

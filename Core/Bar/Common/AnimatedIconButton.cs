@@ -13,10 +13,10 @@ internal sealed class AnimatedIconButton : ModulesCommon.BoxState
     private const int ICON_SIZE = 18;
     private float _expansion;
 
-    public Node Build(SvgAsset icon, bool visible, Action onClick, bool enabled = true)
+    public Node Build(SvgAsset icon, bool visible, Action onClick, bool enabled = true, bool selected = false)
     {
         var target = visible ? 1.0f : 0.0f;
-        _expansion = PrimitivesMath.LerpSmooth(_expansion, target, 18.0f, Renderer.DeltaTime);
+        _expansion = selected ? 1 : PrimitivesMath.LerpSmooth(_expansion, target, 18.0f, Renderer.DeltaTime);
         if (MathF.Abs(_expansion - target) < 0.001f)
         {
             _expansion = target;
@@ -38,7 +38,7 @@ internal sealed class AnimatedIconButton : ModulesCommon.BoxState
             VerticalAlignment = ItemsAlignment.Center,
             OnClick = visible && enabled ? onClick : null,
             IsHovered = Hovered,
-            Style = ModulesCommon.ModuleStyle(Background) with {
+            Style = ModulesCommon.ModuleStyle(selected ? ThemeManager.Current.Active : Background) with {
                 Padding = 0,
                 BorderRadius = 8,
                 BorderWidth = 0,

@@ -5,7 +5,7 @@ using Microsoft.Data.Sqlite;
 
 namespace HyprNetShell.Core.Features.System;
 
-internal sealed class HistoryStore : IDisposable
+internal sealed partial class HistoryStore : IDisposable
 {
     internal const int DEFAULT_LIMIT = 200;
     internal const int MINIMUM_LIMIT = 25;
@@ -33,6 +33,7 @@ internal sealed class HistoryStore : IDisposable
             DataSource = databasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
             Pooling = true,
+            ForeignKeys = true,
         }.ToString();
 
         try
@@ -49,6 +50,7 @@ internal sealed class HistoryStore : IDisposable
             {
                 using var connection = OpenConnection();
                 InitializeSchema(connection);
+                InitializeNotesSchema(connection);
                 NotificationLimit = ReadLimit(connection, NOTIFICATION_LIMIT_KEY);
                 ClipboardLimit = ReadLimit(connection, CLIPBOARD_LIMIT_KEY);
                 PruneNotifications(connection);
@@ -376,7 +378,6 @@ internal sealed class HistoryStore : IDisposable
         using var command = connection.CreateCommand();
         command.CommandText = """
             PRAGMA journal_mode = WAL;
-            PRAGMA foreign_keys = ON;
 
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
