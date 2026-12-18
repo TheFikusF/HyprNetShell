@@ -28,6 +28,8 @@ internal sealed class VisualsConfiguration
     public bool FancyBattery { get; set; } = true;
     public bool FancyClock { get; set; } = true;
     public bool FancyMusic { get; set; } = true;
+    public int? CornerRadius { get; set; }
+    public int? BorderWidth { get; set; }
 
     public string ProfilePicturePath { get; set; } = "";
 }

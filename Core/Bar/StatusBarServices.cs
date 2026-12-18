@@ -62,6 +62,8 @@ public sealed class StatusBarServices : IDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private readonly List<ScheduledService> _dueServicesBuffer = [];
     private Task? _refreshTask;
+    private Task<bool>? _cornerRadiusUpdate;
+    private Task<bool>? _borderWidthUpdate;
     private bool _connectionNotificationsInitialized;
     private bool _lastNetworkConnected;
     private string _lastNetworkConnection = "";
@@ -129,7 +131,7 @@ public sealed class StatusBarServices : IDisposable
         WindowThumbnails = new WindowThumbnailService(windowThumbnailBackend);
         History = new HistoryStore();
         Hyprctl = new Hyprctl();
-        Hyprland = new HyprlandService();
+        Hyprland = new HyprlandService(Hyprctl);
 
         Dialogs = new DialogService();
         UrlLauncher = new UrlLauncher(Hyprland, Hyprctl, Dialogs.RequestClose);
@@ -431,22 +433,10 @@ public sealed class StatusBarServices : IDisposable
     }
 
     internal Task<bool> SetCornerRadiusAsync(int radius) =>
-        SetHyprlandAppearanceAsync(Hyprctl.SetCornerRadiusAsync(radius, _lifetime.Token));
+        _cornerRadiusUpdate = Hyprland.SetCornerRadiusAsync(radius, _lifetime.Token);
 
     internal Task<bool> SetHyprlandBorderWidthAsync(int width) =>
-        SetHyprlandAppearanceAsync(Hyprctl.SetBorderWidthAsync(width, _lifetime.Token));
-
-
-    private async Task<bool> SetHyprlandAppearanceAsync(Task<bool> update)
-    {
-        if (!await update)
-        {
-            return false;
-        }
-
-        Hyprland.RefreshAppearance();
-        return true;
-    }
+        _borderWidthUpdate = Hyprland.SetBorderWidthAsync(width, _lifetime.Token);
 
     public void Dispose()
     {
@@ -459,7 +449,8 @@ public sealed class StatusBarServices : IDisposable
         _lifetime.Cancel();
         try
         {
-            if (_refreshTask?.Wait(TimeSpan.FromMilliseconds(2500)) == false)
+            if (!Task.WhenAll(_refreshTask ?? Task.CompletedTask, _cornerRadiusUpdate ?? Task.CompletedTask,
+                    _borderWidthUpdate ?? Task.CompletedTask).Wait(TimeSpan.FromMilliseconds(2500)))
             {
                 AppLogger.Warning("StatusBar", "Bar service refresh did not stop before shutdown");
             }

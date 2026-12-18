@@ -99,7 +99,7 @@ internal sealed class CenterModule : IDrawableModule
                             ShadowColor = Color.Black with { A = 0.45f },
                             ShadowDistance = 5.0f
                         },
-                        OptionalChildren = [
+                        Children = [
                             BuildDateBadge(now),
                             new BoxNode(148, 36)
                             {
@@ -115,14 +115,14 @@ internal sealed class CenterModule : IDrawableModule
                                     Spacing = 6,
                                 }
                             },
-                            fancyClock ? BuildTimeWidget(now) : null,
+
                             BuildNotificationsBadge(snapshot),
                         ]
                     }
                 }
             ],
-            () => BuildPopup(now, snapshot));
-        // () => new SpacerNode());
+            () => BuildPopup(now, snapshot),
+            foreground: fancyClock ? BuildTimeWidget(now) : null);
     }
 
     private BoxNode BuildDateBadge(DateTime now) => new(height: ModulesCommon.STANDARD_WIDGET_HEIGHT) {

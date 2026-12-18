@@ -184,7 +184,7 @@ internal sealed class VisualsConfigurationTab : IMainDialogTab
                 _fancyMusicAnimation, () => UpdateVisuals(visuals => visuals.FancyMusic = !visuals.FancyMusic)),
 
             MainDialogTabUi.BuildSectionHeader("Corners and borders",
-                "Shell and Hyprland · Enter to apply for this session"),
+                "Shell and Hyprland · Saved automatically"),
             new BoxNode {
                 HorizontalAlignment = ItemsAlignment.Stretch,
                 Style = new Style { Spacing = 12 },

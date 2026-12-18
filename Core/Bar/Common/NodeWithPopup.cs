@@ -37,7 +37,7 @@ public class NodeWithPopup
 
     public void ClosePopup() => _popupCoordinator.Close(_moduleId);
 
-    public Node Draw(ICollection<Node> module, Func<Node> popup)
+    public Node Draw(ICollection<Node> module, Func<Node> popup, BoxNode? foreground = null)
     {
         var shouldShowExternal = GetShouldShowPopup(IsHovered);
         var shouldShow = shouldShowExternal && (_popupCoordinator.IsOpen(_moduleId) || _ignorePopupQueue);
@@ -53,7 +53,7 @@ public class NodeWithPopup
             VerticalAlignment = ItemsAlignment.Start,
             HorizontalAlignment = HorizontalAlignment,
             IsHoveredThrough = _hovered,
-            Children =
+            OptionalChildren =
             [
                 new BoxNode
                     {
@@ -69,7 +69,8 @@ public class NodeWithPopup
                             Style = new Style { Padding = new Insets(TopOffset, 0, 0, 0) },
                             Children = [popup()],
                         }
-                        : new SpacerNode()
+                        : null,
+                foreground,
             ],
         };
     }

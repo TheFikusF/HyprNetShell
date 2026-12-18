@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using HyprNetShell.Core.Configuration;
 using HyprNetShell.Core.Logging;
 using HyprNetShell.Core.Models;
 
@@ -9,7 +10,6 @@ namespace HyprNetShell.Core.Features.Hyprland;
 
 internal sealed class HyprlandService : IDisposable
 {
-
     [Flags]
     private enum ReconcileKind
     {
@@ -21,6 +21,9 @@ internal sealed class HyprlandService : IDisposable
         Appearance = 16,
     }
 
+    private const string ROUNDING_OPTION = "decoration:rounding";
+    private const string BORDER_WIDTH_OPTION = "general:border_size";
+
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromMilliseconds(800);
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan ReconcileDelay = TimeSpan.FromMilliseconds(75);
@@ -31,6 +34,7 @@ internal sealed class HyprlandService : IDisposable
     private readonly Task _initialRefreshTask;
     private readonly string? _requestSocketPath;
     private readonly string? _eventSocketPath;
+    private readonly Hyprctl _hyprctl;
     private volatile HyprlandSnapshot _snapshot = HyprlandSnapshot.Empty;
     private Task _reconcileTask = Task.CompletedTask;
     private ReconcileKind _pendingReconciliation;
@@ -45,14 +49,23 @@ internal sealed class HyprlandService : IDisposable
     public HyprlandSnapshot Snapshot => _snapshot;
     internal string FocusedAddress => Volatile.Read(ref _focusedAddress);
 
-    public HyprlandService()
+    public HyprlandService(Hyprctl hyprctl)
     {
+        _hyprctl = hyprctl;
         (_requestSocketPath, _eventSocketPath) = ResolveSocketPaths();
         _eventTask = RunEventLoopAsync(_cts.Token);
         _initialRefreshTask = RefreshAsync(_cts.Token);
     }
 
-    internal void RefreshAppearance() => ScheduleReconciliation(ReconcileKind.Appearance);
+    internal Task<bool> SetCornerRadiusAsync(int radius, CancellationToken cancellationToken) =>
+        SetAppearanceAsync(ROUNDING_OPTION, radius, _hyprctl.SetCornerRadiusAsync,
+            static (visuals, value) => visuals.CornerRadius = value, cancellationToken);
+
+    internal Task<bool> SetBorderWidthAsync(int width, CancellationToken cancellationToken) =>
+        SetAppearanceAsync(BORDER_WIDTH_OPTION, width, _hyprctl.SetBorderWidthAsync,
+            static (visuals, value) => visuals.BorderWidth = value, cancellationToken);
+
+    private void RefreshAppearance() => ScheduleReconciliation(ReconcileKind.Appearance);
 
     public void Dispose()
     {
@@ -414,8 +427,13 @@ internal sealed class HyprlandService : IDisposable
             _snapshot = current;
             if ((kind & ReconcileKind.Appearance) != 0)
             {
-                _cornerRadius = await ReadAppearanceOptionAsync("decoration:rounding", timeout.Token) ?? _cornerRadius;
-                _borderWidth = await ReadAppearanceOptionAsync("general:border_size", timeout.Token) ?? _borderWidth;
+                var radius = await ReadAppearanceOptionAsync(ROUNDING_OPTION, timeout.Token);
+                var borderWidth = await ReadAppearanceOptionAsync(BORDER_WIDTH_OPTION, timeout.Token);
+                var visuals = AppConfigurationStore.Shared.Snapshot.Visuals;
+                _cornerRadius = await RestoreAppearanceAsync(radius, visuals?.CornerRadius,
+                    _hyprctl.SetCornerRadiusAsync, cancellationToken) ?? _cornerRadius;
+                _borderWidth = await RestoreAppearanceAsync(borderWidth, visuals?.BorderWidth,
+                    _hyprctl.SetBorderWidthAsync, cancellationToken) ?? _borderWidth;
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -431,15 +449,73 @@ internal sealed class HyprlandService : IDisposable
         }
     }
 
+    private async Task<bool> SetAppearanceAsync(string option, int value, Func<int, CancellationToken, Task<bool>> apply,
+        Action<VisualsConfiguration, int> save, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _refreshLock.WaitAsync(cancellationToken);
+            try
+            {
+                if (!await apply(value, cancellationToken))
+                {
+                    return false;
+                }
+
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(RequestTimeout);
+                if (await ReadAppearanceOptionAsync(option, timeout.Token) != value)
+                {
+                    AppLogger.Warning("Hyprland", $"{option} did not match the requested value {value}; keeping the saved configuration");
+                    RefreshAppearance();
+                    return false;
+                }
+
+                AppConfigurationStore.Shared.Update(configuration =>
+                {
+                    configuration.Visuals ??= new VisualsConfiguration();
+                    save(configuration.Visuals, value);
+                });
+                RefreshAppearance();
+                return true;
+            }
+            finally
+            {
+                _refreshLock.Release();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (OperationCanceledException exception)
+        {
+            AppLogger.Warning("Hyprland", $"Timed out verifying {option}; keeping the saved configuration", exception);
+            RefreshAppearance();
+            return false;
+        }
+    }
+
+    private static async Task<int?> RestoreAppearanceAsync(int? current, int? saved,
+        Func<int, CancellationToken, Task<bool>> apply, CancellationToken cancellationToken)
+    {
+        if (current.HasValue && saved is >= 0 && current != saved && await apply(saved.Value, cancellationToken))
+        {
+            return saved;
+        }
+
+        return current;
+    }
+
     private async Task<int?> ReadAppearanceOptionAsync(string name, CancellationToken cancellationToken)
     {
         try
         {
             var option = DeserializeRequired(
                 await RequestJsonAsync($"getoption {name}", cancellationToken), HyprlandJsonContext.Default.HyprIntegerOption);
-            if (option.Value is >= 0)
+            if (option?.Value is int value && value >= 0)
             {
-                return option.Value;
+                return value;
             }
 
             AppLogger.Warning("Hyprland", $"getoption {name} did not return a nonnegative integer");
