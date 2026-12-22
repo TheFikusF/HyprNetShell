@@ -12,14 +12,13 @@ public class NodeWithPopup
     private readonly PopupCoordinator _popupCoordinator;
     private readonly string _moduleId;
     private readonly bool _ignorePopupQueue;
+    private readonly Ref<bool> _hovered = new();
 
     private float _popupOpacity = 0f;
 
     public int TopOffset { get; init; } = 33;
     public ItemsAlignment HorizontalAlignment { get; init; }
     public Func<bool, bool> GetShouldShowPopup { get; init; } = hovered => hovered;
-
-    private readonly Ref<bool> _hovered = new();
 
     public bool IsHovered => _hovered.Value;
     public bool ShouldShowPopup => GetShouldShowPopup(IsHovered);
@@ -67,7 +66,7 @@ public class NodeWithPopup
                             Opacity = _popupOpacity,
                             HorizontalAlignment = ItemsAlignment.Stretch,
                             Style = new Style { Padding = new Insets(TopOffset, 0, 0, 0) },
-                            Children = [popup()],
+                            Children = [OverlayAnimation.Scale(popup(), _popupOpacity, 0)],
                         }
                         : null,
                 foreground,

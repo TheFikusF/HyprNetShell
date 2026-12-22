@@ -203,7 +203,7 @@ public class BoxNode : Node, IEnumerable<Node>, IWidthBoundNode, IHeightBoundNod
             child.Opacity *= Opacity;
             var childX = contentX + GetAbsoluteHorizontalOffset(child, contentWidth);
             var childY = contentY + GetAbsoluteVerticalOffset(child, contentHeight);
-            child.Draw(renderer, childX, childY);
+            child.DrawChild(renderer, childX, childY);
             childHovered |= child.LastHoveredInTree;
             childClicked |= child.LastClickedInTree;
         }
@@ -320,7 +320,7 @@ public class BoxNode : Node, IEnumerable<Node>, IWidthBoundNode, IHeightBoundNod
 
             child.Opacity *= Opacity;
             var childY = contentY + GetCrossAxisOffset(VerticalAlignment, contentHeight, child.Height);
-            child.Draw(renderer, cursorX, childY);
+            child.DrawChild(renderer, cursorX, childY);
             childHovered |= child.LastHoveredInTree;
             childClicked |= child.LastClickedInTree;
             cursorX += child.Width + spacing;
@@ -354,7 +354,7 @@ public class BoxNode : Node, IEnumerable<Node>, IWidthBoundNode, IHeightBoundNod
 
             child.Opacity *= Opacity;
             var childX = contentX + GetCrossAxisOffset(HorizontalAlignment, contentWidth, child.Width);
-            child.Draw(renderer, childX, cursorY);
+            child.DrawChild(renderer, childX, cursorY);
             childHovered |= child.LastHoveredInTree;
             childClicked |= child.LastClickedInTree;
             cursorY += child.Height + spacing;

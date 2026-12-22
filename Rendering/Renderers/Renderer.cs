@@ -11,6 +11,7 @@ public sealed unsafe partial class Renderer : IRenderApi, IDisposable
     private readonly GL _gl;
 
     private bool _disposed;
+    private (int X, int Y, uint Width, uint Height)? _scaledViewport;
 
     public int Width { get; private set; }
 
@@ -94,6 +95,31 @@ public sealed unsafe partial class Renderer : IRenderApi, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         FlushPendingGeometry();
         _textureRepository.RemoveUnusedLiveResources();
+    }
+
+    public void DrawScaled(float scale, float originX, float originY, Action draw)
+    {
+        var previous = _scaledViewport;
+        var (x, y, width, height) = previous ?? (0, 0, (uint)Width, (uint)Height);
+        var scaledWidth = (uint)MathF.Round(width * scale);
+        var scaledHeight = (uint)MathF.Round(height * scale);
+        // GL measures viewport offsets from the bottom. Anchor using the rounded pixel dimensions.
+        x += (int)MathF.Round((width - (float)scaledWidth) * originX / Width);
+        y += (int)MathF.Round((height - (float)scaledHeight) * (Height - originY) / Height);
+
+        FlushPendingGeometry();
+        _scaledViewport = (x, y, scaledWidth, scaledHeight);
+        _gl.Viewport(x, y, scaledWidth, scaledHeight);
+        try
+        {
+            draw();
+        }
+        finally
+        {
+            FlushPendingGeometry();
+            _scaledViewport = previous;
+            _gl.Viewport(previous?.X ?? 0, previous?.Y ?? 0, width, height);
+        }
     }
 
     private void FlushPendingGeometry()

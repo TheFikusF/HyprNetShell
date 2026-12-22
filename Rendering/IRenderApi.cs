@@ -10,6 +10,8 @@ public interface IRenderApi
 
     float MeasureText(string text, float fontSize);
 
+    void DrawScaled(float scale, float originX, float originY, Action draw);
+
     void FillRect(Rect rect, Color color);
     void FillRoundedRect(Rect rect, float radius, Color color);
     void FillRoundedRect(Rect rect, BorderRadius radius, Color color);

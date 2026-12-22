@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using HyprNetShell.Core.Bar.Common;
 using HyprNetShell.Core.Bar.MainDialogTabs;
 using HyprNetShell.GUI.Layout;
 using HyprNetShell.Rendering;
@@ -306,7 +307,7 @@ public sealed class DialogService : IDisposable
         }
 
         content.Opacity *= state.Opacity;
-        return content;
+        return OverlayAnimation.Scale(content, state.Opacity, 0.5f);
     }
 
     private void DismissChild()

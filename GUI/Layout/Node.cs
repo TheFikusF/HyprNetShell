@@ -72,6 +72,8 @@ public abstract class Node
     }
 
     public float Opacity { get; set; } = 1;
+    public float DrawScale { get; set; } = 1;
+    public float ScaleOriginY { get; set; } = 0.5f;
 
     public Style Style { get; set; } = new Style();
     internal bool LastHovered
@@ -94,6 +96,22 @@ public abstract class Node
     internal bool LastClickedInTree => LastClicked || LastClickedThrough;
 
     public abstract void Draw(IRenderApi renderer, int x, int y);
+
+    internal void DrawChild(IRenderApi renderer, int x, int y)
+    {
+        if (DrawScale == 1)
+        {
+            Draw(renderer, x, y);
+            return;
+        }
+
+        DrawScaled(renderer, x, y);
+    }
+
+    private void DrawScaled(IRenderApi renderer, int x, int y)
+    {
+        renderer.DrawScaled(DrawScale, x + Width * 0.5f, y + Height * ScaleOriginY, () => Draw(renderer, x, y));
+    }
 
     protected void UpdateInteractionState(int x, int y)
     {
