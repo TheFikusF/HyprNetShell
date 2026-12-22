@@ -3,6 +3,7 @@ using HyprNetShell.Core.Features.Hyprland;
 using HyprNetShell.Core.Features.KdeConnect;
 using HyprNetShell.Core.Features.System;
 using HyprNetShell.Core.Platform;
+using HyprNetShell.Native.Interop.Authorization;
 
 namespace HyprNetShell.Core.Bar.MainDialogTabs;
 
@@ -16,6 +17,7 @@ internal sealed class TabsService : IDisposable
 
     internal TabsService(
         HistoryStore history,
+        DesktopAuthorization? authorization,
         ClipboardHistoryService clipboardHistory,
         KdeConnectService kdeConnect,
         IHyprctl hyprctl,
@@ -43,7 +45,7 @@ internal sealed class TabsService : IDisposable
             new SolitaireTab(),
             new MinesweeperTab(),
             new ClipboardManagerTab(clipboardHistory, kdeConnect, closeDialog, Inputs),
-            new NotesTab(history, Inputs),
+            new NotesTab(history, Inputs, authorization),
             new NotificationsTab(notifications, Inputs),
             new KdeConnectTab(kdeConnect),
             new WallpapersTab(wallpapers, closeDialog, Inputs),
@@ -62,6 +64,14 @@ internal sealed class TabsService : IDisposable
         .Where(tab => tab is not null)
         .Cast<IMainDialogTab>()
         .ToArray();
+
+    internal void LockAll()
+    {
+        foreach (var tab in _tabs.OfType<ILockable>())
+        {
+            tab.Lock();
+        }
+    }
 
     public void Dispose()
     {

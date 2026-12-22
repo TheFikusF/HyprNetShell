@@ -131,7 +131,6 @@ public sealed class StatusBarServices : IDisposable
 
         WindowThumbnails = new WindowThumbnailService(windowThumbnailBackend);
         History = new HistoryStore();
-        Mcp = new ShellMcpServer(History);
         Hyprctl = new Hyprctl();
         Hyprland = new HyprlandService(Hyprctl);
 
@@ -141,6 +140,8 @@ public sealed class StatusBarServices : IDisposable
         FileChooser = new FileChooserPopup(Dialogs, ClipboardHistory);
         AppChooser = new AppChooserPopup(Dialogs, ClipboardHistory);
         Notifications = new NotificationService(Hyprland, Hyprctl, History, ClipboardHistory);
+        History.NoteAdded += ShowNoteAddedNotification;
+        Mcp = new ShellMcpServer(History, authorization);
         ClipboardHistory.Copied += ShowClipboardNotification;
         Screenshots = new ScreenshotService(Hyprctl);
 
@@ -169,6 +170,7 @@ public sealed class StatusBarServices : IDisposable
 
         Tabs = new TabsService(
             History,
+            authorization,
             ClipboardHistory,
             KdeConnect,
             Hyprctl,
@@ -227,7 +229,16 @@ public sealed class StatusBarServices : IDisposable
 
     internal void RequestLockScreen() => Interlocked.Exchange(ref _lockScreenRequested, 1);
 
-    public bool TryTakeLockScreenRequest() => Interlocked.Exchange(ref _lockScreenRequested, 0) != 0;
+    public bool TryTakeLockScreenRequest()
+    {
+        if (Interlocked.Exchange(ref _lockScreenRequested, 0) == 0)
+        {
+            return false;
+        }
+
+        Tabs.LockAll();
+        return true;
+    }
 
     public bool TryTakeScreenshotRequest(out ScreenshotMode mode) => Screenshots.TryTakeRequest(out mode);
 
@@ -274,6 +285,9 @@ public sealed class StatusBarServices : IDisposable
 
     public bool CopyWithoutClipboardNotification(byte[] data, Func<bool> copy) =>
         ClipboardHistory.CopyWithoutNotification(data, copy);
+
+    private void ShowNoteAddedNotification() =>
+        Notifications.ShowLocal("Note added", "", "notebook-pen", storeInHistory: false);
 
     private void ShowClipboardNotification(ClipboardHistoryService.CopyNotice notice)
     {
@@ -492,11 +506,12 @@ public sealed class StatusBarServices : IDisposable
         DisplayControls.Dispose();
 
         Screenshots.Dispose();
+        Mcp.Dispose();
+        History.NoteAdded -= ShowNoteAddedNotification;
         Notifications.Dispose();
         UrlLauncher.Dispose();
         Hyprland.Dispose();
         Hyprctl.Dispose();
-        Mcp.Dispose();
         History.Dispose();
         AppConfigurationStore.Shared.Flush();
         _lifetime.Dispose();

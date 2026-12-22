@@ -4,13 +4,15 @@ using HyprNetShell.Core.Bar.Common;
 using HyprNetShell.Core.Bar.Dialogs;
 using HyprNetShell.Core.Features.System;
 using HyprNetShell.Core.Logging;
+using HyprNetShell.GUI.Helpers;
 using HyprNetShell.GUI.Layout;
 using HyprNetShell.GUI.Layout.Nodes;
 using HyprNetShell.Rendering;
+using HyprNetShell.Native.Interop.Authorization;
 
 namespace HyprNetShell.Core.Bar.MainDialogTabs;
 
-internal sealed partial class NotesTab(HistoryStore history, TextInputCoordinator inputs) : IMainDialogTab
+internal sealed partial class NotesTab(HistoryStore history, TextInputCoordinator inputs, DesktopAuthorization? authorization) : IMainDialogTab, ILockable
 {
     private enum View
     {
@@ -42,11 +44,14 @@ internal sealed partial class NotesTab(HistoryStore history, TextInputCoordinato
     private readonly TextInputCoordinator.Input _tagColor = inputs.Create("Color · #RRGGBB", DEFAULT_TAG_COLOR, "#RRGGBB", 7,
         transform: SingleLine, pasteReplacesValue: true);
     private readonly HashSet<string> _draftTags = new(TagComparer);
+    private readonly Ref<float> _privateAnimation = new(0);
+    private readonly Ref<float> _archiveAnimation = new(0);
 
     private long _loadedVersion = -1;
     private Note[] _notes = [];
     private Note[] _visibleNotes = [];
     private NoteTag[] _tags = [];
+    private string[] _filterTags = [];
     private View _view;
     private Confirmation _confirmation;
     private Note? _original;
@@ -54,6 +59,9 @@ internal sealed partial class NotesTab(HistoryStore history, TextInputCoordinato
     private string? _filter;
     private string? _editingTag;
     private bool _showArchived;
+    private bool _showPrivate;
+    private Task<bool>? _verification;
+    private bool _privateDraftLocked;
     private int _selected;
     private int _first;
     private string _status = "";
@@ -71,6 +79,12 @@ internal sealed partial class NotesTab(HistoryStore history, TextInputCoordinato
 
     public void Activate()
     {
+        if (_privateDraftLocked)
+        {
+            RequestPrivate();
+            return;
+        }
+
         Refresh();
         if (_view == View.List)
         {
@@ -80,6 +94,34 @@ internal sealed partial class NotesTab(HistoryStore history, TextInputCoordinato
         {
             inputs.Activate(_body);
         }
+    }
+
+    public void Lock()
+    {
+        _verification = null;
+        _showPrivate = false;
+        _loadedVersion = -1;
+        _notes = [];
+        _visibleNotes = [];
+        _rows.Reset();
+
+        if (_view == View.Editor && (_draftTags.Contains(PRIVATE_TAG) || (_original is not null && HasTag(_original, PRIVATE_TAG))))
+        {
+            _confirmation = Confirmation.None;
+            _privateDraftLocked = IsDirty;
+            inputs.Deactivate();
+            if (!_privateDraftLocked)
+            {
+                ShowList();
+                inputs.Deactivate();
+            }
+        }
+    }
+
+    private void RequestPrivate()
+    {
+        _verification ??= authorization?.VerifySessionAsync("Show private notes in HyprNetShell?", CancellationToken.None)
+            ?? Task.FromResult(false);
     }
 
     public bool HandleKey(DialogKey key)
@@ -116,6 +158,11 @@ internal sealed partial class NotesTab(HistoryStore history, TextInputCoordinato
 
     public bool HandleEscape()
     {
+        if (_privateDraftLocked)
+        {
+            return false;
+        }
+
         if (_view == View.List && _search.Value.Length > 0)
         {
             inputs.SetValue(_search, "", notify: true);
@@ -170,6 +217,24 @@ internal sealed partial class NotesTab(HistoryStore history, TextInputCoordinato
 
     public Node Draw()
     {
+        if (_verification is { IsCompletedSuccessfully: true } attempt)
+        {
+            _verification = null;
+            _showPrivate = attempt.Result;
+            _loadedVersion = -1;
+            _status = _showPrivate ? "" : "Private notes remain locked.";
+            if (_showPrivate && _privateDraftLocked)
+            {
+                _privateDraftLocked = false;
+                inputs.Activate(_body);
+            }
+        }
+
+        if (_privateDraftLocked)
+        {
+            return Column(Quiet("Private draft locked."), Button("resume", "Unlock draft", RequestPrivate), Status());
+        }
+
         Refresh();
         return _view switch {
             View.Editor => BuildEditor(),
@@ -186,13 +251,14 @@ internal sealed partial class NotesTab(HistoryStore history, TextInputCoordinato
             return;
         }
 
-        _notes = history.ReadNotes();
+        _notes = history.ReadNotes(includePrivate: _showPrivate);
         var tags = history.ReadTags().OrderBy(tag => tag.Name, TagComparer).ToArray();
         if (!_tags.SequenceEqual(tags))
         {
             _tags = tags;
+            _filterTags = [.. tags.Select(tag => tag.Name).Where(name => !IsSpecialTag(name))];
             _filterMenu = null;
-            if (_filter is not null && !_tags.Any(tag => TagComparer.Equals(tag.Name, _filter)))
+            if (_filter is not null && !_filterTags.Contains(_filter, TagComparer))
             {
                 _filter = null;
             }
@@ -309,7 +375,7 @@ internal sealed partial class NotesTab(HistoryStore history, TextInputCoordinato
         }
 
         var archived = _draftTags.Contains(ARCHIVED_TAG) && !_showArchived;
-        ShowList(archived ? "Saved to Archived. Turn on Show archived to see it." : "Note saved.");
+        ShowList(archived ? "Saved to Archived. Turn on the archive switch to see it." : "Note saved.");
     }
 
     private void DeleteNote()

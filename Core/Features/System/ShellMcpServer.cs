@@ -1,5 +1,7 @@
 using System.Net.Sockets;
 using HyprNetShell.Core.Logging;
+using HyprNetShell.Native.Interop;
+using HyprNetShell.Native.Interop.Authorization;
 
 namespace HyprNetShell.Core.Features.System;
 
@@ -9,13 +11,15 @@ public sealed class ShellMcpServer : IDisposable
     private readonly CancellationTokenSource _shutdown = new();
     private readonly Socket _listener = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
     private readonly FileStream? _owner;
+    private readonly DesktopAuthorization? _authorization;
     private readonly Task _server = Task.CompletedTask;
 
     internal string? SocketPath { get; }
     internal bool Running => !_server.IsCompleted;
 
-    internal ShellMcpServer(HistoryStore history)
+    internal ShellMcpServer(HistoryStore history, DesktopAuthorization? authorization)
     {
+        _authorization = authorization;
         try
         {
             SocketPath = GetSocketPath();
@@ -74,7 +78,12 @@ public sealed class ShellMcpServer : IDisposable
     private static string GetSocketPath()
     {
         var runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
-        if (string.IsNullOrEmpty(runtime) || !Path.IsPathFullyQualified(runtime))
+        // Stdio clients may launch the bridge with a minimal environment.
+        if (string.IsNullOrEmpty(runtime))
+        {
+            runtime = FormattableString.Invariant($"/run/user/{UnixNativeMethods.GetEffectiveUserId()}");
+        }
+        else if (!Path.IsPathFullyQualified(runtime))
         {
             throw new InvalidOperationException("MCP requires an absolute XDG_RUNTIME_DIR");
         }
@@ -110,12 +119,12 @@ public sealed class ShellMcpServer : IDisposable
         }
     }
 
-    private static async Task HandleAsync(Socket socket, HistoryStore history, CancellationToken token)
+    private async Task HandleAsync(Socket socket, HistoryStore history, CancellationToken token)
     {
         using var stream = new NetworkStream(socket, ownsSocket: true);
         try
         {
-            await NotesMcpSession.RunAsync(stream, history, token);
+            await NotesMcpSession.RunAsync(stream, history, _authorization, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception exception)

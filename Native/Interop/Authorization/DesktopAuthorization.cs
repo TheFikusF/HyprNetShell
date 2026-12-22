@@ -39,6 +39,7 @@ public sealed class DesktopAuthorization : IDisposable
     private readonly Action<string> _logWarning;
     private readonly Timer _timer;
     private AuthorizationPrompt? _prompt;
+    private TaskCompletionSource<bool>? _verification;
     private SuRequest? _request;
     private ChargeLimitSession? _leaseOwner;
     private long _leaseStart;
@@ -150,6 +151,61 @@ public sealed class DesktopAuthorization : IDisposable
         }
     }
 
+    public async Task<bool> VerifySessionAsync(string message, CancellationToken token)
+    {
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ulong epoch;
+        lock (_gate)
+        {
+            if (_disposed || _prompt is not null || _request is not null || _verification is not null || token.IsCancellationRequested)
+            {
+                return false;
+            }
+
+            epoch = _epoch;
+            _verification = completion;
+            ShowPrompt(message);
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        using var registration = timeout.Token.Register(() => completion.TrySetResult(false));
+        var verified = await completion.Task.ConfigureAwait(false);
+        lock (_gate)
+        {
+            if (_prompt is not null && _polkitGeneration == 0)
+            {
+                ClearPrompt();
+            }
+
+            _verification = null;
+            return verified && epoch == _epoch && !timeout.IsCancellationRequested;
+        }
+    }
+
+    private void VerifyPassword(byte[] password, TaskCompletionSource<bool> completion)
+    {
+        var verified = false;
+        try
+        {
+            var result = AuthorizationNative.VerifySessionPassword(ref password[0]);
+            verified = result == 1;
+            if (result < 0)
+            {
+                _logWarning("Session verification unavailable. Check /etc/pam.d/hyprnetshell.");
+            }
+        }
+        catch (Exception exception)
+        {
+            _logWarning($"Session verification failed: {exception.Message}");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(password);
+            completion.TrySetResult(verified);
+        }
+    }
+
     public void Submit(ulong id)
     {
         lock (_gate)
@@ -170,6 +226,14 @@ public sealed class DesktopAuthorization : IDisposable
                     ClearPrompt();
                 }
 
+                return;
+            }
+
+            if (_verification is { } verification)
+            {
+                var password = _edit.AsSpan(0, _editBytes + 1).ToArray();
+                ClearPrompt();
+                _ = Task.Run(() => VerifyPassword(password, verification));
                 return;
             }
 
@@ -228,6 +292,11 @@ public sealed class DesktopAuthorization : IDisposable
                     ClearPrompt();
                 }
             }
+            else if (_verification is { } verification)
+            {
+                ClearPrompt();
+                verification.TrySetResult(false);
+            }
             else
             {
                 FinishCharge(false);
@@ -285,7 +354,7 @@ public sealed class DesktopAuthorization : IDisposable
                 return Task.FromCanceled<bool>(cancellationToken);
             }
 
-            if (percent is < 60 or > 100 || _disposed || session.IsDisposed || session.Epoch != _epoch || _request is not null)
+            if (percent is < 60 or > 100 || _disposed || session.IsDisposed || session.Epoch != _epoch || _request is not null || _verification is not null)
             {
                 return Task.FromResult(false);
             }
@@ -325,7 +394,7 @@ public sealed class DesktopAuthorization : IDisposable
                 return Task.FromCanceled<string?>(cancellationToken);
             }
 
-            if (_disposed || _request is not null || devices.Count is < 1 or > MAX_SMART_DEVICES || devices.Any(device => !IsSmartDevicePath(device)))
+            if (_disposed || _request is not null || _verification is not null || devices.Count is < 1 or > MAX_SMART_DEVICES || devices.Any(device => !IsSmartDevicePath(device)))
             {
                 _logWarning("Cannot start SMART authorization: another request is active or the device list is invalid.");
                 return Task.FromResult<string?>(null);
@@ -584,6 +653,7 @@ public sealed class DesktopAuthorization : IDisposable
     private void Revoke()
     {
         _epoch++;
+        _verification?.TrySetResult(false);
         ClearPrompt();
         ClearLease();
         try

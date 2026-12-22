@@ -14,8 +14,9 @@ internal sealed partial class HistoryStore
     public long NotesVersion => Interlocked.Read(ref _notesVersion);
     public bool McpReadEnabled => RunNotes(connection => ReadMcpFlag(connection, MCP_READ_KEY), false, "read the MCP notes read setting");
     public bool McpWriteEnabled => RunNotes(connection => ReadMcpFlag(connection, MCP_WRITE_KEY), false, "read the MCP notes write setting");
+    public event Action? NoteAdded;
 
-    public Note[] ReadNotes(bool mcp = false)
+    public Note[] ReadNotes(bool mcp = false, bool includePrivate = false)
     {
         return RunNotes<Note[]>(connection =>
         {
@@ -24,15 +25,15 @@ internal sealed partial class HistoryStore
                 SELECT n.id, n.text, t.tag_name, pin.note_id IS NOT NULL AS pinned
                 FROM notes n LEFT JOIN note_tag_links t ON t.note_id = n.id
                 LEFT JOIN note_pins pin ON pin.note_id = n.id
-                WHERE $mcp = 0 OR (
-                    EXISTS (SELECT 1 FROM settings WHERE key = $readKey AND value = '1')
-                    AND NOT EXISTS (
+                WHERE ($mcp = 0 OR EXISTS (SELECT 1 FROM settings WHERE key = $readKey AND value = '1'))
+                AND ($includePrivate OR NOT EXISTS (
                         SELECT 1 FROM note_tag_links p WHERE p.note_id = n.id AND p.tag_name = $private
                     )
                 )
                 ORDER BY pinned DESC, n.id DESC, t.tag_name
                 """;
             command.Parameters.AddWithValue("$mcp", mcp);
+            command.Parameters.AddWithValue("$includePrivate", includePrivate);
             command.Parameters.AddWithValue("$readKey", MCP_READ_KEY);
             command.Parameters.AddWithValue("$private", PRIVATE_TAG);
             using var reader = command.ExecuteReader();
@@ -75,9 +76,9 @@ internal sealed partial class HistoryStore
         }, [], "read note tags");
     }
 
-    public long? SaveNote(long? id, string text, string[]? tags, bool mcp = false)
+    public long? SaveNote(long? id, string? text, string[]? tags, bool mcp = false)
     {
-        return RunNotes<long?>(connection =>
+        var result = RunNotes<long?>(connection =>
         {
             // Take the write lock before checking permissions or tags so they cannot change before commit.
             using var transaction = connection.BeginTransaction(deferred: false);
@@ -93,11 +94,11 @@ internal sealed partial class HistoryStore
             {
                 savedId = existingId;
                 command.CommandText = """
-                    UPDATE notes SET text = $text WHERE id = $id AND ($mcp = 0 OR NOT EXISTS (
+                    UPDATE notes SET text = COALESCE($text, text) WHERE id = $id AND ($mcp = 0 OR NOT EXISTS (
                         SELECT 1 FROM note_tag_links WHERE note_id = $id AND tag_name = $private
                     ))
                     """;
-                command.Parameters.AddWithValue("$text", text);
+                command.Parameters.AddWithValue("$text", (object?)text ?? DBNull.Value);
                 command.Parameters.AddWithValue("$id", existingId);
                 command.Parameters.AddWithValue("$mcp", mcp);
                 command.Parameters.AddWithValue("$private", PRIVATE_TAG);
@@ -106,19 +107,27 @@ internal sealed partial class HistoryStore
                     return null;
                 }
             }
-            else
+            else if (text is not null)
             {
                 command.CommandText = "INSERT INTO notes (text) VALUES ($text) RETURNING id";
                 command.Parameters.AddWithValue("$text", text);
                 savedId = (long)command.ExecuteScalar()!;
             }
+            else
+            {
+                return null;
+            }
 
             if (tags is not null)
             {
                 command.Parameters.Clear();
-                command.CommandText = "DELETE FROM note_tag_links WHERE note_id = $id";
                 command.Parameters.AddWithValue("$id", savedId);
-                command.ExecuteNonQuery();
+                // A tag-only update appends without replacing the existing links.
+                if (text is not null)
+                {
+                    command.CommandText = "DELETE FROM note_tag_links WHERE note_id = $id";
+                    command.ExecuteNonQuery();
+                }
 
                 command.CommandText = """
                     INSERT INTO note_tag_links (note_id, tag_name)
@@ -142,6 +151,12 @@ internal sealed partial class HistoryStore
             Interlocked.Increment(ref _notesVersion);
             return savedId;
         }, null, "save a note");
+        if (id is null && result is not null)
+        {
+            NoteAdded?.Invoke();
+        }
+
+        return result;
     }
 
     public bool SetNotePinned(long id, bool pinned) => ExecuteNotesChange(

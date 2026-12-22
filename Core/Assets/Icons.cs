@@ -127,6 +127,12 @@ public static partial class Icons
     [SvgAsset("assets/icons/lucide/notebook-pen.svg")]
     public static partial SvgAsset Notes { get; }
 
+    [SvgAsset("assets/icons/lucide/archive.svg")]
+    public static partial SvgAsset Archive { get; }
+
+    [SvgAsset("assets/icons/lucide/archive-x.svg")]
+    public static partial SvgAsset ArchiveX { get; }
+
     [SvgAsset("assets/icons/lucide/pin.svg")]
     public static partial SvgAsset Pin { get; }
 
@@ -170,6 +176,9 @@ public static partial class Icons
 
     [SvgAsset("assets/icons/lucide/lock.svg")]
     public static partial SvgAsset Lock { get; }
+
+    [SvgAsset("assets/icons/lucide/lock-open.svg")]
+    public static partial SvgAsset LockOpen { get; }
 
     [SvgAsset("assets/icons/lucide/log-out.svg")]
     public static partial SvgAsset LogOut { get; }

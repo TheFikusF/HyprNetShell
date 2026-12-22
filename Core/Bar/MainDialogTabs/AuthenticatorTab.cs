@@ -13,7 +13,7 @@ using System.Text;
 
 namespace HyprNetShell.Core.Bar.MainDialogTabs;
 
-internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextInputCoordinator inputs, Action closeDialog) : IMainDialogTab, IDisposable
+internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextInputCoordinator inputs, Action closeDialog) : IMainDialogTab, ILockable, IDisposable
 {
     private const int MAX_URI_LENGTH = 8192;
     private readonly AuthenticatorService _service = new();
@@ -50,7 +50,7 @@ internal sealed class AuthenticatorTab(ClipboardHistoryService clipboard, TextIn
 
     public void Activate() => Lock();
 
-    internal void Lock()
+    public void Lock()
     {
         _unlocked = false;
         _acceptAuthentication = false;

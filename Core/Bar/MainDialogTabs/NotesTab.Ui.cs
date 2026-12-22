@@ -2,6 +2,7 @@ using HyprNetShell.Core.Assets;
 using HyprNetShell.Core.Bar.Common;
 using HyprNetShell.Core.Features.System;
 using HyprNetShell.GUI;
+using HyprNetShell.GUI.Helpers;
 using HyprNetShell.GUI.Layout;
 using HyprNetShell.GUI.Layout.Nodes;
 using HyprNetShell.Rendering;
@@ -13,40 +14,37 @@ internal sealed partial class NotesTab
 {
     private Node BuildList()
     {
-        var filterTags = _tags;
-        var filterIndex = Array.FindIndex(filterTags, tag => TagComparer.Equals(tag.Name, _filter)) + 1;
-        _filterMenu ??= Menu(220, ["All tags", .. filterTags.Select(tag => tag.Name)], filterIndex, index =>
+        var filterTags = _filterTags;
+        var filterIndex = Array.FindIndex(filterTags, tag => TagComparer.Equals(tag, _filter)) + 1;
+        _filterMenu ??= Menu(220, ["All tags", .. filterTags], filterIndex, index =>
         {
-            _filter = index == 0 ? null : filterTags[index - 1].Name;
-            if (TagComparer.Equals(_filter, ARCHIVED_TAG))
-            {
-                _showArchived = true;
-            }
-
+            _filter = index == 0 ? null : filterTags[index - 1];
             _status = "";
             ApplyFilter(reset: true);
         });
         _filterMenu.SelectedIndex = filterIndex;
         return Column(
             MainDialogTabUi.BuildSectionHeader(Title, _visibleNotes.Length == 1 ? "1 note" : $"{_visibleNotes.Length} notes",
-                Row(Button("manage", "Manage tags", OpenTagManager), Button("new", "New note", () => OpenEditor(null), Icons.Add, active: true))),
+                Row(Button("manage", "Manage tags", OpenTagManager),
+                    Button("new", "New note", () => OpenEditor(null), Icons.Add, active: true))),
             new BoxNode(Style.Spacer, ItemsAlignment.Stretch, ItemsAlignment.Center) {
-                Children =
-                [
-                    inputs.Build(_search),
-                    _filterMenu,
-                    Button("archive-filter", _showArchived ? "Hide archived" : "Show archived", () =>
-                {
-                    _showArchived = !_showArchived;
-                    if (!_showArchived && TagComparer.Equals(_filter, ARCHIVED_TAG))
-                    {
-                        _filter = null;
-                    }
-
-                    _status = "";
-                    ApplyFilter(reset: true);
-                    }, active: _showArchived),
-                ],
+                inputs.Build(_search),
+                _filterMenu,
+                new BoxNode() {
+                    Flex = 0,
+                    VerticalAlignment = ItemsAlignment.Center,
+                    Style = Style.Spacer,
+                    OptionalChildren = [
+                        VisibilitySwitch(_showPrivate ? Icons.LockOpen : Icons.Lock, _showPrivate, _privateAnimation,
+                            _showPrivate ? Lock : RequestPrivate),
+                        VisibilitySwitch(_showArchived ? Icons.Archive : Icons.ArchiveX, _showArchived, _archiveAnimation, () =>
+                        {
+                            _showArchived = !_showArchived;
+                            _status = "";
+                            ApplyFilter(reset: true);
+                        })
+                    ],
+                },
             },
             _visibleNotes.Length == 0
                 ? MainDialogTabUi.BuildMessage(_filter is null && _notes.Length == 0
@@ -58,6 +56,25 @@ internal sealed partial class NotesTab
                     delta => BoundedListUi.MoveViewport(ref _first, Math.Sign(delta), _visibleNotes.Length, VISIBLE_NOTES),
                     consumesScroll: true),
             Status());
+    }
+
+    private static Node VisibilitySwitch(SvgAsset icon, bool enabled, Ref<float> animation, Action toggle)
+    {
+        var theme = ThemeManager.Current;
+        return new BoxNode {
+            VerticalAlignment = ItemsAlignment.Center,
+            Style = new Style { Spacing = 4 },
+            OnClick = toggle,
+            Children =
+            [
+                new ImageNode(icon, 20, 20, enabled ? theme.Active : theme.Text.MutedColor),
+                new SwitchNode(enabled, animation) {
+                    OffTrackColor = theme.Text.MutedColor,
+                    OnTrackColor = theme.Active,
+                    KnobColor = theme.Text,
+                },
+            ],
+        };
     }
 
     private Node BuildNoteRow(Note note, int index)
@@ -91,7 +108,7 @@ internal sealed partial class NotesTab
         var locked = _confirmation != Confirmation.None;
         var text = DraftText;
         var shown = focused ? _body.Value + "▏" + _afterCaret : text.Length == 0 ? "Click here to start writing…" : text;
-        _editorViewport ??= new ScrollableTextNode(shown, height: 224);
+        _editorViewport ??= new ScrollableTextNode(shown, height: 448);
         _editorViewport.Text = shown;
 
         return Column(
@@ -110,7 +127,7 @@ internal sealed partial class NotesTab
             },
             Quiet(focused ? "Enter adds a line · ←/→ move the caret · Ctrl+V pastes" : "Click the text to continue editing."),
             TagRows(!locked),
-            Quiet("Private hides the saved note from MCP. Archived hides it from the default Notes list."),
+            Quiet("Private requires authentication to view. Archived hides the note from the default list."),
 
             locked ? BuildConfirmation() : Spread(
                 _original is null ? null : Button("delete", "Delete…", () => RequestConfirmation(Confirmation.Delete), Icons.Delete),

@@ -45,9 +45,9 @@ internal sealed class McpConfigurationTab(HistoryStore history, ShellMcpServer s
             CopyField("Client command (stdio)", _executable is null ? null : $"{_executable} --mcp"),
             CopyField("Unix socket", server.SocketPath),
             MainDialogTabUi.BuildSectionHeader("Notes tools", _failed ? "Could not save settings" : "Saved automatically"),
-            Toggle("Read notes", "read_notes · Includes archived notes on request", _read, _readAnimation, () => Save(!_read, _write)),
-            Toggle("Write notes", "write_note · Create notes or update them by ID", _write, _writeAnimation, () => Save(_read, !_write)),
-            MainDialogTabUi.BuildStatus("Local apps running as you can use enabled tools. Private notes are never shared."),
+            Toggle("Read notes", "read_notes · list_tags", _read, _readAnimation, () => Save(!_read, _write)),
+            Toggle("Write notes", "write_note · add_note_tags", _write, _writeAnimation, () => Save(_read, !_write)),
+            MainDialogTabUi.BuildStatus("Local apps running as you can use enabled tools. Each private read requires authentication."),
             MainDialogTabUi.BuildStatus("Reconnect your client to refresh its tool list."),
         ],
     };

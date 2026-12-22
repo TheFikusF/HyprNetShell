@@ -127,9 +127,9 @@ internal sealed class CompositeWindow : IDialogWindow
 
     private void DeactivateTab()
     {
-        if (ActiveTab is AuthenticatorTab authenticator)
+        if (ActiveTab is ILockable lockable)
         {
-            authenticator.Lock();
+            lockable.Lock();
         }
 
         _textInputs.Deactivate();

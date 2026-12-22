@@ -102,9 +102,9 @@ Runtime integrations use tools such as `hyprctl`, `socat`, `wpctl`, `nmcli`, `bl
 
 ## Notes and MCP
 
-Add **Notes** to a custom window in Settings if it isn't already present. Create tags and choose their colors in **Manage tags**. **Archived** hides notes from the default list; **Private** blocks MCP reads and updates, even by ID. Notes, tags and tool permissions live in `$XDG_DATA_HOME/hyprnetshell/history.db` (default `~/.local/share/hyprnetshell/history.db`) alongside clipboard and notification history. Private is an MCP access rule, not encryption.
+Add **Notes** to a custom window in Settings if it isn't already present. Create tags and choose their colors in **Manage tags**. Use the lock and archive switches beside the tag dropdown to include private and archived notes. Both start off. Turning on the lock switch prompts for the session password. Leaving the tab locks private notes again. Notes, tags and tool permissions live in `$XDG_DATA_HOME/hyprnetshell/history.db` (default `~/.local/share/hyprnetshell/history.db`) alongside clipboard and notification history. Private notes remain unencrypted on disk.
 
-Enable tools individually in **Settings → MCP**. Both default to off. The shell serves MCP using the C# SDK over `$XDG_RUNTIME_DIR/hyprnetshell/mcp.sock`, not TCP. Any process running as your user can use enabled tools. For a stdio client, use the executable shown in Settings with `--mcp` while the shell is running, for example:
+Enable tools individually in **Settings → MCP**. Both default to off. The shell serves MCP over `$XDG_RUNTIME_DIR/hyprnetshell/mcp.sock`. If the runtime variable is missing, the bridge uses `/run/user/<uid>`. For a custom runtime directory, pass `XDG_RUNTIME_DIR` to the client process. Any process running as your user can use enabled tools. Use the executable shown in Settings with `--mcp` while the shell is running.
 
 ```json
 {
@@ -114,7 +114,9 @@ Enable tools individually in **Settings → MCP**. Both default to off. The shel
 }
 ```
 
-`read_notes` accepts `tag` and `includeArchived` (default false). `write_note` takes `text`, optional existing `tags`, and an optional `id` to replace a note. Omitting tags preserves them on updates. Permissions apply to every call; reconnect clients that cache tool lists.
+Read access enables `list_tags` and `read_notes`. The latter accepts `tag`, `includeArchived` and `includePrivate` (both flags default to false). Each private read, including a filter for Private, requires approval with the session password in the shell. Only approve requests you expect. Never send passwords to MCP.
+
+Write access enables `write_note` and `add_note_tags`. Use `add_note_tags` with `{"id":42,"tags":["Work"]}` to append existing tags without replacing text or tags. `write_note` takes `text`, optional existing `tags`, and an optional `id` to replace a note. Omitting tags preserves them on updates. MCP cannot change private notes or assign Private. Reconnect clients that cache tool lists. The stdio bridge needs access to the running shell's Unix socket in the same desktop session.
 
 ## Logs
 
