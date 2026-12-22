@@ -502,7 +502,7 @@ public class BoxNode : Node, IEnumerable<Node>, IWidthBoundNode, IHeightBoundNod
         if (borderThickness.Max > 0.0f)
         {
             renderer.FillRoundedBorder(rect, cornerRadius, borderThickness,
-                (Style.BorderColor ?? ThemeManager.Current.Border.Color).PushOpacity(Opacity));
+                (Style.BorderColor ?? ThemeManager.Current.Border.Color).PushOpacity(Opacity), Style.DashedBorder);
 
             if (Style.BackgroundColor.HasValue && borderThickness.Max > 0.0f)
             {

@@ -268,6 +268,9 @@ public static partial class Icons
     [SvgAsset("assets/icons/lucide/bell-off.svg")]
     public static partial SvgAsset BellOff { get; }
 
+    [SvgAsset("assets/icons/lucide/grip-vertical.svg")]
+    public static partial SvgAsset GripVertical { get; }
+
     [SvgAsset("assets/icons/lucide/x.svg")]
     public static partial SvgAsset X { get; }
 

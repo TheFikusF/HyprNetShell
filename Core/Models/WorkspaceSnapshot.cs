@@ -15,7 +15,8 @@ public sealed record WindowSummary(
     int Width = 0,
     int Height = 0,
     int WorkspaceId = 0,
-    bool IsFullscreen = false);
+    bool IsFullscreen = false,
+    int Pid = 0);
 
 public sealed record MonitorWorkspaceSnapshot(
     string Name,

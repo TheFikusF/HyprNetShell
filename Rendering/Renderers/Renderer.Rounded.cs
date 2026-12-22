@@ -14,6 +14,7 @@ public sealed unsafe partial class Renderer
     private const int ROUNDED_MODE_GRADIENT = 2;
     private const int ROUNDED_MODE_SHADOW = 3;
     private const int ROUNDED_MODE_PATH = 4;
+    private const int ROUNDED_MODE_DASHED_BORDER = 5;
 
     private readonly RoundedShader _roundedProgramShader;
     private readonly RoundedGeometryBatch _roundedGeometry;
@@ -41,10 +42,10 @@ public sealed unsafe partial class Renderer
         DrawRoundedShape(rect, radius, color, ROUNDED_MODE_SHADOW, default, default, null, distance);
     }
 
-    public void FillRoundedBorder(Rect rect, BorderRadius radius, Insets thickness, Color color)
+    public void FillRoundedBorder(Rect rect, BorderRadius radius, Insets thickness, Color color, bool dashed = false)
     {
         RecordRoundedBorder();
-        DrawRoundedBorder(rect, radius, thickness, color);
+        DrawRoundedBorder(rect, radius, thickness, color, dashed);
     }
 
     public void FillRoundedRectGradient(
@@ -66,7 +67,7 @@ public sealed unsafe partial class Renderer
         DrawRoundedShape(new Rect(x, y, width, height), radius, color, ROUNDED_MODE_SOLID);
     }
 
-    private void DrawRoundedBorder(Rect rect, BorderRadius radius, Insets thickness, Color color)
+    private void DrawRoundedBorder(Rect rect, BorderRadius radius, Insets thickness, Color color, bool dashed)
     {
         if (rect.Width <= 0.0f || rect.Height <= 0.0f || thickness.Max <= 0.0f)
         {
@@ -88,7 +89,8 @@ public sealed unsafe partial class Renderer
         }
 
         var innerRadius = ClampCornerRadius(radius.Inset(thickness), innerRect.Width, innerRect.Height);
-        DrawRoundedShape(rect, radius, color, ROUNDED_MODE_BORDER, thickness, innerRadius);
+        var mode = dashed ? ROUNDED_MODE_DASHED_BORDER : ROUNDED_MODE_BORDER;
+        DrawRoundedShape(rect, radius, color, mode, thickness, innerRadius);
     }
 
     private void DrawRoundedGradient(

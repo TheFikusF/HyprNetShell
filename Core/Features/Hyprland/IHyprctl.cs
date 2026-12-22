@@ -9,6 +9,8 @@ internal interface IHyprctl : IDisposable
         CancellationToken cancellationToken = default);
     Task<bool> FocusWorkspaceAsync(int workspaceId, CancellationToken cancellationToken = default);
     Task<bool> OpenWorkspaceOnMonitorAsync(int workspaceId, string monitorName, CancellationToken cancellationToken = default);
+    Task<bool> MoveWindowAsync(string address, int workspaceId, string? newMonitor, CancellationToken cancellationToken = default);
+    Task<bool> CloseWindowAsync(string address, CancellationToken cancellationToken = default);
     Task<bool> FocusWindowAsync(string windowAddress, CancellationToken cancellationToken = default);
     Task<bool> ExitSessionAsync(CancellationToken cancellationToken = default);
     HyprlandShortcut[] GetShortcuts();

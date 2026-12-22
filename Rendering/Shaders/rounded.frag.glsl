@@ -4,6 +4,7 @@ const int MODE_BORDER = 1;
 const int MODE_GRADIENT = 2;
 const int MODE_SHADOW = 3;
 const int MODE_PATH = 4;
+const int MODE_DASHED_BORDER = 5;
 const int MAX_PATH_SEGMENTS = 32;
 const int MAX_GRADIENT_STOPS = 64;
 
@@ -63,6 +64,33 @@ float roundedRectDistance(vec2 point, vec2 size, vec4 radii)
     }
 
     return length(point - center) - radius;
+}
+
+float dashCoverage()
+{
+    // Mirror each corner between edge midpoints and fit whole periods so the seams meet.
+    vec2 halfSize = vSize * 0.5;
+    vec2 p = vLocalPosition - halfSize;
+    float radius = p.y < 0.0
+        ? (p.x < 0.0 ? vRadii.x : vRadii.y)
+        : (p.x < 0.0 ? vRadii.w : vRadii.z);
+    vec2 straight = halfSize - radius;
+    vec2 corner = abs(p) - straight;
+    float arc = radius * 1.57079633;
+    float span = straight.x + arc + straight.y;
+    float along;
+    if (corner.x > 0.0 && corner.y > 0.0)
+    {
+        along = straight.x + radius * atan(corner.x, corner.y);
+    }
+    else
+    {
+        along = corner.y >= corner.x ? abs(p.x) : span - abs(p.y);
+    }
+
+    float period = span / max(1.0, round(span / 10.0));
+    float phase = abs(fract(along / period + 0.5) - 0.5);
+    return clamp(0.5 + (0.3 - phase) * period, 0.0, 1.0);
 }
 
 float coverage(float signedDistance)
@@ -144,7 +172,7 @@ void main()
     else
     {
         alpha = coverage(outerDistance);
-        if (vMode == MODE_BORDER)
+        if (vMode == MODE_BORDER || vMode == MODE_DASHED_BORDER)
         {
             vec2 innerOffset = vec2(vThickness.w, vThickness.x);
             vec2 innerSize = vSize - vec2(
@@ -155,6 +183,10 @@ void main()
                 innerSize,
                 vInnerRadii);
             alpha *= 1.0 - coverage(innerDistance);
+            if (vMode == MODE_DASHED_BORDER)
+            {
+                alpha *= dashCoverage();
+            }
         }
         else if (vMode == MODE_GRADIENT)
         {

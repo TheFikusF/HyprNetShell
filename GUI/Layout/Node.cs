@@ -39,6 +39,7 @@ public struct Style
     public Color? BorderColor;
     public BorderRadius BorderRadius;
     public Insets BorderWidth;
+    public bool DashedBorder;
     public Color? ShadowColor;
     public float ShadowDistance;
 

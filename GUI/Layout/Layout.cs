@@ -7,23 +7,24 @@ namespace HyprNetShell.GUI.Layout;
 
 public class Layout : IDisposable
 {
-    internal static IRenderApi Renderer { get; private set; } = null!;
-    public static LayoutInput Input { get; set; } = LayoutInput.None;
-    private static readonly List<Rect> InputRegions = [];
-    private static readonly List<(RenderLayer Layer, Action<float> Handler, float Delta, bool Consumes)> ScrollHandlers = [];
-    private static readonly RenderLayer[] RenderLayerOrder = Enum.GetValues<RenderLayer>().Order().ToArray();
-    private static readonly Dictionary<RenderLayer, List<Action<IRenderApi>>> LayerDraws = [];
-    private static readonly Dictionary<ulong, OutputLayerInputRegions> LayerInputRegionsByOutput = [];
-    private static OutputLayerInputRegions? _currentLayerInputRegions;
-
     private sealed class OutputLayerInputRegions
     {
         public readonly Dictionary<RenderLayer, List<Rect>> Active = [];
         public readonly Dictionary<RenderLayer, List<Rect>> Current = [];
     }
 
+    private static readonly List<Rect> InputRegions = [];
+    private static readonly List<(RenderLayer Layer, Action<float> Handler, float Delta, bool Consumes)> ScrollHandlers = [];
+    private static readonly RenderLayer[] RenderLayerOrder = Enum.GetValues<RenderLayer>().Order().ToArray();
+    private static readonly Dictionary<RenderLayer, List<Action<IRenderApi>>> LayerDraws = [];
+    private static readonly Dictionary<ulong, OutputLayerInputRegions> LayerInputRegionsByOutput = [];
+    private readonly BoxNode _root;
+    private readonly RenderLayer _layer;
+
+    private static OutputLayerInputRegions? _currentLayerInputRegions;
     private static ulong _currentOutputId;
     private static RenderLayer _drawingLayer;
+    private static bool _drawingDecoration;
     private static bool _diagnosticsEnabled;
     private static long _layoutsCreated;
     private static long _layoutsDrawn;
@@ -32,8 +33,9 @@ public class Layout : IDisposable
     private static long _heightMeasurements;
     private static long _childArrayAllocations;
     private static long _childArrayElements;
-    private readonly BoxNode _root;
-    private readonly RenderLayer _layer;
+
+    internal static IRenderApi Renderer { get; private set; } = null!;
+    public static LayoutInput Input { get; set; } = LayoutInput.None;
 
     public Layout(
         IRenderApi renderer,
@@ -300,9 +302,26 @@ public class Layout : IDisposable
 
     public static IReadOnlyList<Rect> GetInputRegions() => InputRegions;
 
+    public static void DrawDecoration(Node node, int x, int y)
+    {
+        var input = Input;
+        var previous = _drawingDecoration;
+        try
+        {
+            Input = LayoutInput.None;
+            _drawingDecoration = true;
+            node.Draw(Renderer, x, y);
+        }
+        finally
+        {
+            _drawingDecoration = previous;
+            Input = input;
+        }
+    }
+
     internal static void AddInputRegion(Rect rect)
     {
-        if (rect.Width > 0 && rect.Height > 0)
+        if (!_drawingDecoration && rect.Width > 0 && rect.Height > 0)
         {
             InputRegions.Add(rect);
             if (_drawingLayer != RenderLayer.OptionsSelector)

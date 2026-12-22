@@ -44,6 +44,7 @@ internal sealed class HyprlandService : IDisposable
     private volatile int _cornerRadius = -1;
     private volatile int _borderWidth = -1;
 
+    internal WindowUsageSampler Usage { get; } = new();
     public int? CornerRadius => _cornerRadius is var radius && radius >= 0 ? radius : null;
     public int? BorderWidth => _borderWidth is var width && width >= 0 ? width : null;
     public HyprlandSnapshot Snapshot => _snapshot;
@@ -88,7 +89,7 @@ internal sealed class HyprlandService : IDisposable
 
         try
         {
-            if (!Task.WhenAll(_eventTask, _initialRefreshTask, reconcileTask)
+            if (!Task.WhenAll(_eventTask, _initialRefreshTask, reconcileTask, Usage.Pending)
                     .Wait(TimeSpan.FromSeconds(2)))
             {
                 AppLogger.Warning("Hyprland", "IPC tasks did not stop before the shutdown timeout");
@@ -775,8 +776,9 @@ internal sealed class HyprlandService : IDisposable
         client.Identifier ?? "",
         client.Size is { Length: >= 2 } ? client.Size[0] : 0,
         client.Size is { Length: >= 2 } ? client.Size[1] : 0,
-                client.Workspace?.Id ?? 0,
-                (client.Fullscreen & 2) != 0);
+        client.Workspace?.Id ?? 0,
+        (client.Fullscreen & 2) != 0,
+        client.Pid);
 
     private void UpdateLayoutFromEvent(string data)
     {
@@ -944,7 +946,7 @@ internal sealed class HyprlandService : IDisposable
                 var windows = workspace.Windows.Where(candidate => !AddressEquals(candidate.Address, address)).ToList();
                 if (workspace.Id == workspaceId)
                 {
-                    windows.Add(window);
+                    windows.Add(window with { WorkspaceId = workspaceId });
                 }
 
                 return WithWindows(workspace, windows);

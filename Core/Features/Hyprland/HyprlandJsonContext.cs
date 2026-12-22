@@ -30,7 +30,8 @@ internal sealed record HyprClient(
     HyprClientWorkspace? Workspace,
     string? Identifier = null,
     int[]? Size = null,
-        int Fullscreen = 0);
+    int Fullscreen = 0,
+    int Pid = 0);
 
 internal sealed record HyprClientWorkspace(int Id);
 

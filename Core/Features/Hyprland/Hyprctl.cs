@@ -55,6 +55,23 @@ internal sealed class Hyprctl : IHyprctl
         return await FocusWorkspaceAsync(workspaceId, cancellationToken);
     }
 
+    public async Task<bool> MoveWindowAsync(string address, int workspaceId, string? newMonitor, CancellationToken cancellationToken = default)
+    {
+        if (newMonitor is not null && !await OpenWorkspaceOnMonitorAsync(workspaceId, newMonitor, cancellationToken))
+        {
+            return false;
+        }
+
+        return await DispatchAsync(
+            $"hl.dsp.window.move({{ window = {LuaString($"address:{address}")}, workspace = {workspaceId}, silent = true }})",
+            $"move window {address} to workspace {workspaceId}", cancellationToken);
+    }
+
+    public Task<bool> CloseWindowAsync(string address, CancellationToken cancellationToken = default) =>
+        DispatchAsync(
+            $"hl.dsp.window.close({{ window = {LuaString($"address:{address}")} }})",
+            $"close window {address}", cancellationToken);
+
     public Task<bool> FocusWindowAsync(string windowAddress, CancellationToken cancellationToken = default) =>
         DispatchAsync(
             $"hl.dsp.focus({{ window = {LuaString($"address:{windowAddress}")} }})",
