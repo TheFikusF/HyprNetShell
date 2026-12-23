@@ -1,10 +1,13 @@
-#version 330 core
-in vec2 vTexCoord;
-in vec4 vColor;
-uniform vec4 uSphere;
-uniform vec4 uDrawRect;
-uniform float uTime;
-out vec4 FragColor;
+#version 450
+layout(location = 0) in vec2 vTexCoord;
+layout(location = 1) in vec4 vColor;
+layout(std140, set = 0, binding = 1) uniform Draw
+{
+    vec4 uSphere;
+    vec4 uDrawRect;
+    float uTime;
+};
+layout(location = 0) out vec4 FragColor;
 
 // Sparkle tuning. Colors use RGB values from 0 to 1.
 const float SPARKLE_DENSITY = 16.0; // More = more spawn locations across the sphere.

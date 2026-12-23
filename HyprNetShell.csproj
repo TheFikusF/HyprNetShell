@@ -36,6 +36,7 @@
     <Compile Remove="Native/Interop/**/*.cs" />
     <Compile Remove="**/obj/**/*.cs;**/bin/**/*.cs" />
     <Compile Remove="scripts/test-thumbnail-cache/**/*.cs" />
+    <Compile Remove="scripts/test-vulkan/**/*.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -80,9 +81,7 @@
     <LinkerArg Include="-ldl" />
     <LinkerArg Include="-lpthread" />
     <LinkerArg Include="-lwayland-client" />
-    <LinkerArg Include="-lwayland-egl" />
-    <LinkerArg Include="-lEGL" />
-    <LinkerArg Include="-lGL" />
+    <LinkerArg Include="-lvulkan" />
     <LinkerArg Include="-lxkbcommon" />
     <LinkerArg Include="-lpam" />
   </ItemGroup>

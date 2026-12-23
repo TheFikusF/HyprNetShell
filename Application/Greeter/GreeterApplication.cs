@@ -143,12 +143,7 @@ internal static partial class GreeterApplication
     private static int RunView(GreetdClient greetd, Process compositor, CancellationToken token)
     {
         using var layer = new HyprLayer(1);
-        if (!layer.MakeCurrent(0))
-        {
-            throw new InvalidOperationException("Could not initialize greeter EGL rendering.");
-        }
-
-        using var renderer = new Renderer((int)HyprLayer.TARGET_FRAMERATE, HyprLayer.GetProcAddress);
+        using var renderer = new Renderer((int)HyprLayer.TARGET_FRAMERATE, layer.RendererHandle);
         var accounts = LoginAccounts.EnumerateAsync(token).GetAwaiter().GetResult();
         if (accounts.Length == 0)
         {
@@ -191,7 +186,7 @@ internal static partial class GreeterApplication
             var wallpaperImage = wallpaper.IsCompletedSuccessfully ? wallpaper.Result : null;
             foreach (var output in layer.Outputs)
             {
-                if (!layer.MakeCurrent(output.Id))
+                if (!layer.SelectOutput(output.Id))
                 {
                     continue;
                 }
@@ -212,7 +207,7 @@ internal static partial class GreeterApplication
                 Layout.DrawLayers();
                 layer.SetInputRegions(output.Id, Layout.GetInputRegions());
                 renderer.EndFrame();
-                layer.SwapBuffers(output.Id);
+                layer.Present(output.Id);
             }
 
             layer.PaceFrame();

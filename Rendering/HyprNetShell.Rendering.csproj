@@ -14,7 +14,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Silk.NET.OpenGL" Version="2.23.0" />
     <PackageReference Include="SkiaSharp" Version="4.151.1" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="4.151.1" />
     <PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
@@ -22,11 +21,23 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AdditionalFiles Include="Shaders/*.glsl" />
     <ProjectReference Include="../Generators/HyprNetShell.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <VulkanShader Include="Shaders/*.glsl" />
+    <AdditionalFiles Include="@(VulkanShader->'$(IntermediateOutputPath)spirv/%(Filename).spvasm')" />
+    <EmbeddedResource Include="@(VulkanShader->'$(IntermediateOutputPath)spirv/%(Filename).spv')">
+      <LogicalName>HyprNetShell.Rendering.Shaders.%(Filename).spv</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="../assets/fonts/0xProto-Regular-NL.ttf" LogicalName="HyprNetShell.Fonts.0xProto-Regular-NL.ttf" />
     <EmbeddedResource Include="../assets/fonts/LiberationMono-Regular.ttf" LogicalName="HyprNetShell.Fonts.LiberationMono-Regular.ttf" />
     <EmbeddedResource Include="../assets/fonts/NotoColorEmoji.ttf" LogicalName="HyprNetShell.Fonts.NotoColorEmoji.ttf" />
   </ItemGroup>
+
+  <Target Name="CompileVulkanShaders" BeforeTargets="PrepareResources"
+          Inputs="%(VulkanShader.FullPath);$(MSBuildProjectFullPath)"
+          Outputs="$(IntermediateOutputPath)spirv/%(VulkanShader.Filename).spv;$(IntermediateOutputPath)spirv/%(VulkanShader.Filename).spvasm">
+    <MakeDir Directories="$(IntermediateOutputPath)spirv" />
+    <Exec Command="glslangValidator -V &quot;%(VulkanShader.FullPath)&quot; -o &quot;$(IntermediateOutputPath)spirv/%(VulkanShader.Filename).spv&quot;" />
+    <Exec Command="spirv-dis --raw-id &quot;$(IntermediateOutputPath)spirv/%(VulkanShader.Filename).spv&quot; -o &quot;$(IntermediateOutputPath)spirv/%(VulkanShader.Filename).spvasm&quot;" />
+  </Target>
 
 </Project>

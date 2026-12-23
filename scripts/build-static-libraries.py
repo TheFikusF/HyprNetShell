@@ -203,6 +203,30 @@ def build_skia(jobs):
         if original not in text:
             raise RuntimeError("Upstream SkiaSharp static target changed")
         config.write_text(text.replace(original, replacement))
+    # The pinned C bindings access incomplete Ganesh types in raster-only builds.
+    image = source / "src/c/sk_image.cpp"
+    original_image = image.read_text()
+    patched = original_image
+    for context in ("Recording", "Direct"):
+        expression = f"context ? AsGr{context}Context(context)->asRecorder() : nullptr"
+        guarded = f"SK_ONLY_GPU({expression}, nullptr)"
+        if guarded not in patched:
+            if patched.count(expression) != 1:
+                raise RuntimeError(f"Upstream SkiaSharp {context} recorder binding changed")
+            patched = patched.replace(expression, guarded)
+    if patched != original_image:
+        image.write_text(patched)
+
+    # This pointer-returning wrapper omits the fallback argument for CPU builds.
+    context_api = source / "src/c/gr_context.cpp"
+    text = context_api.read_text()
+    original = "SK_ONLY_GPU(ToGrDirectContext(GrAsDirectContext(AsGrRecordingContext(context))))"
+    replacement = original[:-1] + ", nullptr)"
+    if replacement not in text:
+        if text.count(original) != 1:
+            raise RuntimeError("Upstream SkiaSharp direct context binding changed")
+        context_api.write_text(text.replace(original, replacement))
+
     # Only fetch dependencies used by our CPU image/SVG build, at upstream-pinned revisions.
     tree = ast.parse((source / "DEPS").read_text())
     dependencies = next(node.value for node in tree.body if isinstance(node, ast.Assign)
@@ -242,8 +266,8 @@ def build_skia(jobs):
         Path(gn).chmod(0o755)
     arguments = ' '.join([
         'is_official_build=true', 'is_static_skiasharp=true', 'target_cpu="x64"',
-        'cc="clang"', 'cxx="clang++"', 'skia_enable_ganesh=true', 'skia_enable_graphite=false',
-        'skia_use_gl=true', 'skia_use_egl=true', 'skia_use_x11=false',
+        'cc="clang"', 'cxx="clang++"', 'skia_enable_ganesh=false', 'skia_enable_graphite=false',
+        'skia_use_gl=false', 'skia_use_egl=false', 'skia_use_x11=false',
         'skia_use_vulkan=false', 'skia_use_harfbuzz=false', 'skia_use_icu=false',
         'skia_use_partition_alloc=false', 'skia_use_piex=false', 'skia_enable_skottie=true',
         'skia_use_system_expat=false', 'skia_use_system_freetype2=false',
@@ -251,11 +275,11 @@ def build_skia(jobs):
         'skia_use_system_libwebp=false', 'skia_use_system_zlib=false',
         'extra_cflags=["-fPIC", "-ffunction-sections", "-fdata-sections", "-DHAVE_SYSCALL_GETRANDOM", "-DXML_DEV_URANDOM", "-DSK_ENABLE_LEGACY_SHADERCONTEXT"]',
     ])
-    run(gn, "gen", "out/hyprnetshell-static", f"--args={arguments}", cwd=source)
-    run("ninja", "-C", "out/hyprnetshell-static", "-j", str(jobs), "SkiaSharp", cwd=source)
+    run(gn, "gen", "out/hyprnetshell-raster", f"--args={arguments}", cwd=source)
+    run("ninja", "-C", "out/hyprnetshell-raster", "-j", str(jobs), "SkiaSharp", cwd=source)
     # MRI ADDLIB merges archive members rather than nesting .a files. This includes
     # implementation targets that GN's complete_static_lib leaves as dependencies.
-    output = source / "out/hyprnetshell-static"
+    output = source / "out/hyprnetshell-raster"
     combined = BUILD / "libSkiaSharp.a"
     temporary = BUILD / "libSkiaSharp-combined.a"
     instructions = [f"CREATE {temporary.name}"]

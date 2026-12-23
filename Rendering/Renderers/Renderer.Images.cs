@@ -1,21 +1,19 @@
 using System.Numerics;
 
 using HyprNetShell.Rendering.Primitives;
-using HyprNetShell.Rendering.ShaderModels;
-using Silk.NET.OpenGL;
 
 namespace HyprNetShell.Rendering.Renderers;
 
 public sealed unsafe partial class Renderer
 {
-    private readonly TextureGeometryBatch _textureGeometry;
-    private readonly TextureShader _textureProgramShader;
-    private readonly SvgTextureShader _svgTextureProgramShader;
-    private readonly ImageShadowShader _imageShadowProgramShader;
+    private readonly List<float> _textureGeometry = [];
+    private readonly TextureShader _textureProgramShader = new();
+    private readonly SvgShader _svgTextureProgramShader = new();
+    private readonly ShadowShader _imageShadowProgramShader = new();
     private readonly TextureRepository _textureRepository;
 
     private uint _batchTexture;
-    private ITextureBatchShader? _batchTextureShader;
+    private Shader? _batchTextureShader;
 
     public void DrawImage(
         string imagePath,
@@ -69,16 +67,15 @@ public sealed unsafe partial class Renderer
 
     private void SetImageCornerRadius(Rect rect, float radius)
     {
-        _textureProgramShader.Bind();
-        _textureProgramShader.CornerRadius = Math.Clamp(radius, 0, Math.Min(rect.Width, rect.Height) / 2);
-        _textureProgramShader.ImageSize = new Vector2(rect.Width, rect.Height);
+        _textureProgramShader.Uniforms.CornerRadius = Math.Clamp(radius, 0, Math.Min(rect.Width, rect.Height) / 2);
+        _textureProgramShader.Uniforms.ImageSize = new Vector2(rect.Width, rect.Height);
     }
 
     private void FinishRoundedImage()
     {
         // Rounded-image uniforms must not affect subsequent unrounded texture batches.
         FlushTextureGeometry();
-        _textureProgramShader.CornerRadius = 0f;
+        _textureProgramShader.Uniforms.CornerRadius = 0f;
     }
 
     public void DrawImage(RawImageData image, Rect rect, Color multiplicativeColor, float rotationRadians = 0)
@@ -168,8 +165,7 @@ public sealed unsafe partial class Renderer
         var padding = blurRadius + 1;
         var paddedRect = new Rect(rect.X + offsetX - padding, rect.Y + offsetY - padding,
             rect.Width + 2 * padding, rect.Height + 2 * padding);
-        _imageShadowProgramShader.Bind();
-        _imageShadowProgramShader.BlurStep = new Vector2(
+        _imageShadowProgramShader.Uniforms.BlurStep = new Vector2(
             blurRadius / (4 * rect.Width), blurRadius / (4 * rect.Height));
         RecordShadow();
         DrawTexture(texture, paddedRect, color, _imageShadowProgramShader,
@@ -182,7 +178,7 @@ public sealed unsafe partial class Renderer
         Texture texture,
         Rect rect,
         Color color,
-        ITextureBatchShader shader,
+        Shader shader,
         float rotationRadians = 0,
         float uvPaddingX = 0,
         float uvPaddingY = 0)
@@ -190,7 +186,7 @@ public sealed unsafe partial class Renderer
         RecordTextureDraw();
         FlushColoredGeometry();
         FlushRoundedGeometry();
-        if (_textureGeometry.HasPendingGeometry && (_batchTexture != texture.Id || _batchTextureShader != shader))
+        if (_textureGeometry.Count != 0 && (_batchTexture != texture.Id || _batchTextureShader != shader))
         {
             FlushTextureGeometry();
         }
@@ -217,24 +213,20 @@ public sealed unsafe partial class Renderer
             bottomRight.X, bottomRight.Y, 1 + uvPaddingX, 1 + uvPaddingY, color.R, color.G, color.B, color.A,
             bottomLeft.X, bottomLeft.Y, -uvPaddingX, 1 + uvPaddingY, color.R, color.G, color.B, color.A,
         ];
-        _textureGeometry.Append(vertices);
+        _textureGeometry.AddRange(vertices);
     }
 
     private void FlushTextureGeometry()
     {
-        if (!_textureGeometry.HasPendingGeometry)
+        if (_textureGeometry.Count == 0)
         {
             return;
         }
 
-        _batchTextureShader!.PrepareTextureBatch(new Vector2(Width, Height));
-
-        // Uploads and font measurement can change bindings while this batch is pending.
-        _gl.ActiveTexture(TextureUnit.Texture0);
-        _gl.BindTexture(TextureTarget.Texture2D, _batchTexture);
-        var bytes = _textureGeometry.Upload();
+        var shader = _batchTextureShader!;
+        var bytes = _gpu.Draw(shader, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_textureGeometry), _batchTexture);
         RecordBufferUpload(bytes);
-        _textureGeometry.Draw();
+        _textureGeometry.Clear();
     }
 
     private static (float X, float Y) RotatePoint(float x, float y, Rect rect, float radians)
@@ -278,7 +270,6 @@ public sealed unsafe partial class Renderer
         {
             DrawTexture(texture.Value, rect, renderedColor, _textureProgramShader, rotationRadians);
         }
-
         else
         {
             DrawTexture(texture.Value, rect, renderedColor, _svgTextureProgramShader, rotationRadians);

@@ -4,9 +4,7 @@ using System.Runtime.InteropServices;
 using System.Numerics;
 using System.Text;
 using HyprNetShell.Rendering.Primitives;
-using Silk.NET.OpenGL;
 using StbTrueTypeSharp;
-using HyprNetShell.Rendering.ShaderModels;
 
 namespace HyprNetShell.Rendering;
 
@@ -80,12 +78,10 @@ internal sealed unsafe partial class FontRenderer : IDisposable
                 Marshal.Copy(data, pixels, 0, pixels.Length);
                 return new RenderedGlyph(width, height, pixels, Math.Max(measuredWidth, pixelSize * 0.5f));
             }
-
             catch
             {
                 return null;
             }
-
             finally
             {
                 if (layout != IntPtr.Zero)
@@ -160,7 +156,6 @@ internal sealed unsafe partial class FontRenderer : IDisposable
                 pathBytes.CopyTo(terminatedPath, 0);
                 return FcConfigAppFontAddFile(IntPtr.Zero, terminatedPath);
             }
-
             catch
             {
                 return false;
@@ -182,7 +177,6 @@ internal sealed unsafe partial class FontRenderer : IDisposable
                 process?.WaitForExit(250);
                 return process is { ExitCode: 0 };
             }
-
             catch
             {
                 return false;
@@ -270,51 +264,22 @@ internal sealed unsafe partial class FontRenderer : IDisposable
         ]
     };
 
-    private readonly GL _gl;
+    private readonly EmojiShader _emoji = new();
+    private readonly AlphaShader _alpha = new();
+    private readonly VulkanRenderer _gpu;
     private readonly Dictionary<string, byte[]> _fontBytes;
     private readonly Dictionary<int, SymbolAtlas[]> _symbolAtlases = new();
     private readonly Dictionary<ColorGlyphKey, ColorGlyph> _colorGlyphs = new();
     private readonly List<float> _symbolVertices = new();
-    private readonly AlphaTextureShader _programShader;
-    private readonly TextureShader _colorProgramShader;
-    private readonly uint _vao;
-    private readonly uint _vbo;
     private bool _disposed;
-    private int _viewportWidth = 1;
-    private int _viewportHeight = 1;
 
-    public FontRenderer(GL gl)
+    public FontRenderer(VulkanRenderer gpu)
     {
-        _gl = gl;
+        _gpu = gpu;
         _fontBytes = new Dictionary<string, byte[]> {
             [PRIMARY_FONT_RESOURCE_NAME] = ReadEmbeddedFont(PRIMARY_FONT_RESOURCE_NAME),
             [FALLBACK_FONT_RESOURCE_NAME] = ReadEmbeddedFont(FALLBACK_FONT_RESOURCE_NAME)
         };
-
-        _programShader = new AlphaTextureShader(_gl);
-        _colorProgramShader = new TextureShader(_gl);
-
-        _vao = _gl.GenVertexArray();
-        _vbo = _gl.GenBuffer();
-        _gl.BindVertexArray(_vao);
-        _gl.BindBuffer(BufferTargetARB.ArrayBuffer, _vbo);
-        _gl.BufferData(BufferTargetARB.ArrayBuffer, (nuint)(6 * 4 * sizeof(float)), null, BufferUsageARB.DynamicDraw);
-        _gl.VertexAttribPointer(0, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float), (void*)0);
-        _gl.EnableVertexAttribArray(0);
-        _gl.VertexAttribPointer(1, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float),
-            (void*)(2 * sizeof(float)));
-        _gl.EnableVertexAttribArray(1);
-
-        _programShader.Bind();
-        _programShader.Atlas = 0;
-        _colorProgramShader.Bind();
-        _colorProgramShader.Texture = 0;
-    }
-
-    public void SetViewport(int width, int height)
-    {
-        _viewportWidth = Math.Max(width, 1);
-        _viewportHeight = Math.Max(height, 1);
     }
 
     public float MeasureText(string text, float fontSize)
@@ -416,34 +381,8 @@ internal sealed unsafe partial class FontRenderer : IDisposable
             x, top + glyph.Height, 0.0f, 1.0f,
         ];
 
-        _colorProgramShader.Bind();
-        _colorProgramShader.Viewport = new Vector2(_viewportWidth, _viewportHeight);
-        _colorProgramShader.Color = new Vector4(
-            color.R * color.A,
-            color.G * color.A,
-            color.B * color.A,
-            color.A);
-        _gl.ActiveTexture(TextureUnit.Texture0);
-        _gl.BindTexture(TextureTarget.Texture2D, glyph.Texture);
-        _gl.BindVertexArray(_vao);
-        _gl.BindBuffer(BufferTargetARB.ArrayBuffer, _vbo);
-        _gl.BlendFuncSeparate(
-            BlendingFactor.One,
-            BlendingFactor.OneMinusSrcAlpha,
-            BlendingFactor.One,
-            BlendingFactor.OneMinusSrcAlpha);
-
-        fixed (float* data = vertices)
-        {
-            _gl.BufferSubData(BufferTargetARB.ArrayBuffer, 0, (nuint)(vertices.Length * sizeof(float)), data);
-        }
-
-        _gl.DrawArrays(PrimitiveType.Triangles, 0, 6);
-        _gl.BlendFuncSeparate(
-            BlendingFactor.SrcAlpha,
-            BlendingFactor.OneMinusSrcAlpha,
-            BlendingFactor.One,
-            BlendingFactor.OneMinusSrcAlpha);
+        _emoji.Uniforms.Color = new Vector4(color.R * color.A, color.G * color.A, color.B * color.A, color.A);
+        _gpu.Draw(_emoji, vertices, glyph.Texture);
         return glyph.Advance;
     }
 
@@ -467,24 +406,8 @@ internal sealed unsafe partial class FontRenderer : IDisposable
             return;
         }
 
-        // Lazy atlas creation can change bindings while a run is pending.
-        _programShader.Bind();
-        _programShader.Viewport = new Vector2(_viewportWidth, _viewportHeight);
-        _programShader.Color = new Vector4(color.R, color.G, color.B, color.A);
-        _gl.ActiveTexture(TextureUnit.Texture0);
-        _gl.BindTexture(TextureTarget.Texture2D, atlasTexture);
-        _gl.BindVertexArray(_vao);
-        _gl.BindBuffer(BufferTargetARB.ArrayBuffer, _vbo);
-
-        // Each run contains whole 96-byte quads, preserving capacity for DrawColorGlyph.
-        var vertices = CollectionsMarshal.AsSpan(_symbolVertices);
-        fixed (float* data = vertices)
-        {
-            _gl.BufferData(BufferTargetARB.ArrayBuffer, (nuint)(vertices.Length * sizeof(float)), data,
-                BufferUsageARB.DynamicDraw);
-        }
-
-        _gl.DrawArrays(PrimitiveType.Triangles, 0, (uint)(vertices.Length / 4));
+        _alpha.Uniforms.Color = new Vector4(color.R, color.G, color.B, color.A);
+        _gpu.Draw(_alpha, CollectionsMarshal.AsSpan(_symbolVertices), atlasTexture);
         _symbolVertices.Clear();
     }
 
@@ -553,29 +476,7 @@ internal sealed unsafe partial class FontRenderer : IDisposable
                 $"Failed to bake font symbol range U+{range.First:X4}-U+{range.Last:X4} at {pixelSize}px.");
         }
 
-        var texture = _gl.GenTexture();
-        _gl.BindTexture(TextureTarget.Texture2D, texture);
-        _gl.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
-
-        fixed (byte* data = pixels)
-        {
-            _gl.TexImage2D(
-                TextureTarget.Texture2D,
-                0,
-                InternalFormat.R8,
-                SYMBOL_ATLAS_WIDTH,
-                SYMBOL_ATLAS_HEIGHT,
-                0,
-                PixelFormat.Red,
-                PixelType.UnsignedByte,
-                data);
-        }
-
-        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)GLEnum.Linear);
-        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)GLEnum.Linear);
-        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)GLEnum.ClampToEdge);
-        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)GLEnum.ClampToEdge);
-
+        var texture = _gpu.Upload(pixels, SYMBOL_ATLAS_WIDTH, SYMBOL_ATLAS_HEIGHT, PixelLayout.Alpha);
         return new SymbolAtlas(range, texture, chars);
     }
 
@@ -594,29 +495,7 @@ internal sealed unsafe partial class FontRenderer : IDisposable
             return null;
         }
 
-        var texture = _gl.GenTexture();
-        _gl.BindTexture(TextureTarget.Texture2D, texture);
-        _gl.PixelStore(PixelStoreParameter.UnpackAlignment, 4);
-
-        fixed (byte* data = rendered.Pixels)
-        {
-            _gl.TexImage2D(
-                TextureTarget.Texture2D,
-                0,
-                InternalFormat.Rgba,
-                (uint)rendered.Width,
-                (uint)rendered.Height,
-                0,
-                PixelFormat.Bgra,
-                PixelType.UnsignedByte,
-                data);
-        }
-
-        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)GLEnum.Linear);
-        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)GLEnum.Linear);
-        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)GLEnum.ClampToEdge);
-        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)GLEnum.ClampToEdge);
-
+        var texture = _gpu.Upload(rendered.Pixels, rendered.Width, rendered.Height, PixelLayout.Bgra);
         glyph = new ColorGlyph(texture, rendered.Width, rendered.Height, rendered.Advance);
         _colorGlyphs[key] = glyph;
         return glyph;
@@ -666,18 +545,14 @@ internal sealed unsafe partial class FontRenderer : IDisposable
 
         foreach (var atlas in _symbolAtlases.Values.SelectMany(atlases => atlases))
         {
-            _gl.DeleteTexture(atlas.Texture);
+            _gpu.DeleteTexture(atlas.Texture);
         }
 
         foreach (var glyph in _colorGlyphs.Values)
         {
-            _gl.DeleteTexture(glyph.Texture);
+            _gpu.DeleteTexture(glyph.Texture);
         }
 
-        _gl.DeleteBuffer(_vbo);
-        _gl.DeleteVertexArray(_vao);
-        _programShader.Dispose();
-        _colorProgramShader.Dispose();
         _disposed = true;
     }
 }

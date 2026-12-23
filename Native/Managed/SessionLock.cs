@@ -43,29 +43,27 @@ public sealed class SessionLock : IDisposable
     }
 
     public IReadOnlyList<Surface> Surfaces => _readOnlySurfaces;
+
     public SessionLockState State => _lock == IntPtr.Zero
         ? SessionLockState.Error
         : (SessionLockState)NativeMethods.hypr_lock_get_state(_lock);
+
     public SessionLockAuthenticationState AuthenticationState => _lock == IntPtr.Zero
         ? SessionLockAuthenticationState.Error
         : (SessionLockAuthenticationState)NativeMethods.hypr_lock_get_auth_state(_lock);
-    public int PasswordLength => _lock == IntPtr.Zero
-        ? 0
-        : Math.Max(0, NativeMethods.hypr_lock_get_password_length(_lock));
+
+    public int PasswordLength => _lock != IntPtr.Zero
+        ? Math.Max(0, NativeMethods.hypr_lock_get_password_length(_lock))
+        : 0;
+
     public bool HasError => _lock == IntPtr.Zero || NativeMethods.hypr_lock_has_error(_lock) != 0;
 
     public sealed class Surface(ulong id)
     {
         public ulong Id { get; } = id;
         public string Name { get; internal set; } = "";
-        public int Width
-        {
-            get; internal set;
-        }
-        public int Height
-        {
-            get; internal set;
-        }
+        public int Width { get; internal set; }
+        public int Height { get; internal set; }
     }
 
     public bool Update()
@@ -79,11 +77,13 @@ public sealed class SessionLock : IDisposable
         return State is not (SessionLockState.Finished or SessionLockState.Unlocked or SessionLockState.Error);
     }
 
-    public bool MakeCurrent(ulong surfaceId) =>
-        _lock != IntPtr.Zero && NativeMethods.hypr_lock_make_current(_lock, surfaceId) != 0;
+    public IntPtr RendererHandle => NativeMethods.hypr_lock_renderer(_lock);
 
-    public bool SwapBuffers(ulong surfaceId) =>
-        _lock != IntPtr.Zero && NativeMethods.hypr_lock_swap_buffers(_lock, surfaceId) != 0;
+    public bool SelectOutput(ulong surfaceId) =>
+        _lock != IntPtr.Zero && NativeMethods.hypr_lock_select_output(_lock, surfaceId) != 0;
+
+    public bool Present(ulong surfaceId) =>
+        _lock != IntPtr.Zero && NativeMethods.hypr_lock_present(_lock, surfaceId) != 0;
 
     public bool Unlock() =>
         _lock != IntPtr.Zero && NativeMethods.hypr_lock_unlock(_lock) != 0;
@@ -95,6 +95,7 @@ public sealed class SessionLock : IDisposable
             NativeMethods.hypr_lock_destroy(_lock);
             _lock = IntPtr.Zero;
         }
+
         _surfaces.Clear();
         _surfacesById.Clear();
     }
@@ -106,6 +107,7 @@ public sealed class SessionLock : IDisposable
         {
             return;
         }
+
         _hasTopologySerial = true;
         _topologySerial = serial;
 
@@ -119,11 +121,13 @@ public sealed class SessionLock : IDisposable
             {
                 continue;
             }
+
             if (!_surfacesById.TryGetValue(id, out var surface))
             {
                 surface = new Surface(id);
                 _surfacesById.Add(id, surface);
             }
+
             surface.Name = GetSurfaceName(id);
             surface.Width = NativeMethods.hypr_lock_get_surface_width(_lock, id);
             surface.Height = NativeMethods.hypr_lock_get_surface_height(_lock, id);
@@ -134,6 +138,7 @@ public sealed class SessionLock : IDisposable
         {
             _surfacesById.Remove(id);
         }
+
         _surfaces.Clear();
         _surfaces.AddRange(reconciled);
     }
@@ -146,11 +151,13 @@ public sealed class SessionLock : IDisposable
         {
             return "";
         }
+
         if (length >= buffer.Length)
         {
             buffer = new byte[length + 1];
             length = NativeMethods.hypr_lock_get_surface_name(_lock, id, buffer, buffer.Length);
         }
+
         return length > 0 ? Encoding.UTF8.GetString(buffer, 0, Math.Min(length, buffer.Length)).TrimEnd('\0') : "";
     }
 }

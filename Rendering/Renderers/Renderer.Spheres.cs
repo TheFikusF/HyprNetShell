@@ -1,4 +1,3 @@
-using HyprNetShell.Rendering.ShaderModels;
 using HyprNetShell.Rendering.Primitives;
 using System.Numerics;
 
@@ -6,8 +5,8 @@ namespace HyprNetShell.Rendering.Renderers;
 
 public sealed unsafe partial class Renderer
 {
-    private readonly CrystalSphereShader _crystalSphere;
-    private readonly SphericalImageShader _sphericalImage;
+    private readonly CrystalShader _crystalSphere = new();
+    private readonly SphereShader _sphericalImage = new();
 
     public void DrawCrystalSphere(Rect sphere, float time, float opacity)
     {
@@ -27,9 +26,9 @@ public sealed unsafe partial class Renderer
         var bounds = new Rect(sphere.X - padding, sphere.Y - padding,
             sphere.Width + 2 * padding, sphere.Height + 2 * padding);
         FlushPendingGeometry();
-        _crystalSphere.Sphere = new Vector4(sphere.X, sphere.Y, sphere.Width, sphere.Height);
-        _crystalSphere.DrawRect = new Vector4(bounds.X, bounds.Y, bounds.Width, bounds.Height);
-        _crystalSphere.Time = time;
+        _crystalSphere.Uniforms.Sphere = new Vector4(sphere.X, sphere.Y, sphere.Width, sphere.Height);
+        _crystalSphere.Uniforms.DrawRect = new Vector4(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        _crystalSphere.Uniforms.Time = time;
         DrawTexture(new Texture(0), bounds, new Color(1, 1, 1, opacity), _crystalSphere);
         FlushTextureGeometry();
     }
@@ -51,13 +50,13 @@ public sealed unsafe partial class Renderer
         bounds = new Rect(bounds.X - 1, bounds.Y - 1, bounds.Width + 2, bounds.Height + 2);
         FlushPendingGeometry();
         var texture = image is null ? new Texture(0) : _textureRepository.GetTexture(image);
-        _sphericalImage.Sphere = new Vector4(sphere.X, sphere.Y, sphere.Width, sphere.Height);
-        _sphericalImage.DrawRect = new Vector4(bounds.X, bounds.Y, bounds.Width, bounds.Height);
-        _sphericalImage.SourceRect = new Vector4(sourceRect.X, sourceRect.Y, sourceRect.Width, sourceRect.Height);
-        _sphericalImage.HasImage = image is not null;
-        _sphericalImage.WarpStrength = warpStrength;
-        _sphericalImage.SurfaceRotation = new Vector2(rotation.X, rotation.Y);
-        _sphericalImage.Emphasis = Math.Clamp(emphasis, 0, 1);
+        _sphericalImage.Uniforms.Sphere = new Vector4(sphere.X, sphere.Y, sphere.Width, sphere.Height);
+        _sphericalImage.Uniforms.DrawRect = new Vector4(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        _sphericalImage.Uniforms.SourceRect = new Vector4(sourceRect.X, sourceRect.Y, sourceRect.Width, sourceRect.Height);
+        _sphericalImage.Uniforms.HasImage = image is null ? 0u : 1u;
+        _sphericalImage.Uniforms.WarpStrength = warpStrength;
+        _sphericalImage.Uniforms.SurfaceRotation = new Vector2(rotation.X, rotation.Y);
+        _sphericalImage.Uniforms.Emphasis = Math.Clamp(emphasis, 0, 1);
         DrawTexture(texture, bounds, color, _sphericalImage);
         FlushTextureGeometry();
     }

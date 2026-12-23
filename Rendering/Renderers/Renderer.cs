@@ -1,14 +1,10 @@
-using System.Numerics;
-
 using HyprNetShell.Rendering.Primitives;
-using HyprNetShell.Rendering.ShaderModels;
-using Silk.NET.OpenGL;
 
 namespace HyprNetShell.Rendering.Renderers;
 
 public sealed unsafe partial class Renderer : IRenderApi, IDisposable
 {
-    private readonly GL _gl;
+    private readonly VulkanRenderer _gpu;
 
     private bool _disposed;
     private (int X, int Y, uint Width, uint Height)? _scaledViewport;
@@ -24,38 +20,14 @@ public sealed unsafe partial class Renderer : IRenderApi, IDisposable
     public static event Action? OnFrameStart;
     public static event Action? OnFrameEnd;
 
-    public Renderer(int targetFramerate, Func<string, IntPtr> getProcAddress)
+    public Renderer(int targetFramerate, nint rendererHandle)
     {
         TargetFramerate = targetFramerate;
         DeltaTime = 1.0f / TargetFramerate;
 
-        _gl = GL.GetApi(getProcAddress);
-        _crystalSphere = new CrystalSphereShader(_gl);
-
-        _sphericalImage = new SphericalImageShader(_gl);
-        _programShader = new ColoredShader(_gl);
-
-        _roundedProgramShader = new RoundedShader(_gl);
-
-        _textureProgramShader = new TextureShader(_gl);
-        _svgTextureProgramShader = new SvgTextureShader(_gl);
-
-        _imageShadowProgramShader = new ImageShadowShader(_gl);
-
-        _coloredGeometry = new ColoredGeometryBatch(_gl);
-
-        _roundedGeometry = new RoundedGeometryBatch(_gl);
-        _textureGeometry = new TextureGeometryBatch(_gl);
-
-        _font = new FontRenderer(_gl);
-        _textureRepository = new TextureRepository(_gl);
-
-        _gl.Enable(EnableCap.Blend);
-        _gl.BlendFuncSeparate(
-            BlendingFactor.SrcAlpha,
-            BlendingFactor.OneMinusSrcAlpha,
-            BlendingFactor.One,
-            BlendingFactor.OneMinusSrcAlpha);
+        _gpu = new VulkanRenderer(rendererHandle);
+        _font = new FontRenderer(_gpu);
+        _textureRepository = new TextureRepository(_gpu);
     }
 
     public void BeginFrame(int width, int height) => BeginFrame(width, height, new Color(0, 0, 0, 0));
@@ -69,12 +41,7 @@ public sealed unsafe partial class Renderer : IRenderApi, IDisposable
         Width = Math.Max(width, 1);
         Height = Math.Max(height, 1);
 
-        _gl.Viewport(0, 0, (uint)Width, (uint)Height);
-        _gl.ClearColor(clearColor.R, clearColor.G, clearColor.B, clearColor.A);
-        _gl.Clear(ClearBufferMask.ColorBufferBit);
-        _programShader.Bind();
-        _programShader.Viewport = new Vector2(Width, Height);
-        _font.SetViewport(Width, Height);
+        _gpu.Begin(clearColor);
 
         OnFrameStart?.Invoke();
     }
@@ -83,11 +50,10 @@ public sealed unsafe partial class Renderer : IRenderApi, IDisposable
     {
         OnFrameEnd?.Invoke();
         FlushPendingGeometry();
-        _gl.Flush();
     }
 
     /// <summary>
-    /// Call once after all output and overlay frames, with the renderer's GL context current.
+    /// Call once after all output and overlay frames.
     /// Evicts keyed images unused across the entire application frame.
     /// </summary>
     public void EndApplicationFrame()
@@ -103,13 +69,17 @@ public sealed unsafe partial class Renderer : IRenderApi, IDisposable
         var (x, y, width, height) = previous ?? (0, 0, (uint)Width, (uint)Height);
         var scaledWidth = (uint)MathF.Round(width * scale);
         var scaledHeight = (uint)MathF.Round(height * scale);
-        // GL measures viewport offsets from the bottom. Anchor using the rounded pixel dimensions.
+        if (scaledWidth == 0 || scaledHeight == 0)
+        {
+            return;
+        }
+
         x += (int)MathF.Round((width - (float)scaledWidth) * originX / Width);
-        y += (int)MathF.Round((height - (float)scaledHeight) * (Height - originY) / Height);
+        y += (int)MathF.Round((height - (float)scaledHeight) * originY / Height);
 
         FlushPendingGeometry();
         _scaledViewport = (x, y, scaledWidth, scaledHeight);
-        _gl.Viewport(x, y, scaledWidth, scaledHeight);
+        _gpu.Viewport(x, y, scaledWidth, scaledHeight);
         try
         {
             draw();
@@ -118,7 +88,7 @@ public sealed unsafe partial class Renderer : IRenderApi, IDisposable
         {
             FlushPendingGeometry();
             _scaledViewport = previous;
-            _gl.Viewport(previous?.X ?? 0, previous?.Y ?? 0, width, height);
+            _gpu.Viewport(previous?.X ?? 0, previous?.Y ?? 0, width, height);
         }
     }
 
@@ -136,18 +106,6 @@ public sealed unsafe partial class Renderer : IRenderApi, IDisposable
             return;
         }
 
-        FlushPendingGeometry();
-        _coloredGeometry.Dispose();
-        _roundedGeometry.Dispose();
-        _textureGeometry.Dispose();
-        _programShader.Dispose();
-        _roundedProgramShader.Dispose();
-        _textureProgramShader.Dispose();
-        _svgTextureProgramShader.Dispose();
-        _imageShadowProgramShader.Dispose();
-
-        _crystalSphere.Dispose();
-        _sphericalImage.Dispose();
         _textureRepository.Dispose();
         _font.Dispose();
         _disposed = true;

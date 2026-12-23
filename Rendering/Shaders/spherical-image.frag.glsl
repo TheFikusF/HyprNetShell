@@ -1,15 +1,18 @@
-#version 330 core
-in vec2 vTexCoord;
-in vec4 vColor;
-uniform sampler2D uTexture;
-uniform vec4 uSphere;
-uniform vec4 uDrawRect;
-uniform vec4 uSourceRect;
-uniform bool uHasImage;
-uniform float uEmphasis;
-uniform float uWarpStrength;
-uniform vec2 uSurfaceRotation;
-out vec4 FragColor;
+#version 450
+layout(location = 0) in vec2 vTexCoord;
+layout(location = 1) in vec4 vColor;
+layout(set = 0, binding = 0) uniform sampler2D uTexture;
+layout(std140, set = 0, binding = 1) uniform Draw
+{
+    vec4 uSphere;
+    vec4 uDrawRect;
+    vec4 uSourceRect;
+    bool uHasImage;
+    float uEmphasis;
+    float uWarpStrength;
+    vec2 uSurfaceRotation;
+};
+layout(location = 0) out vec4 FragColor;
 
 const float RIM_BLEED_STRENGTH = 0.18; // Maximum blue tint along thumbnail edges.
 const float RIM_BLEED_START = 0.45; // Distance from sphere center, in sphere radii.

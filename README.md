@@ -2,7 +2,7 @@
 
 # HyprNetShell
 
-An experimental Linux status bar and desktop shell for **Hyprland**, written in C# and C. It uses a small native Wayland layer-shell library, a custom layout/input system, and direct OpenGL rendering—no GTK, Qt, Avalonia, SDL, or GLFW.
+An experimental Linux status bar and desktop shell for **Hyprland**, written in C# and C. It uses a small native Wayland layer-shell library, a custom layout/input system, and direct Vulkan 1.3 rendering—no GTK, Qt, Avalonia, SDL, or GLFW.
 
 Features include workspaces, system and media controls, notifications, a system tray, an application launcher, clipboard history, wallpapers, screenshots, and a lock screen.
 
@@ -49,7 +49,7 @@ You need:
 
 - Linux x86-64 and a running Hyprland session;
 - .NET 11 SDK, Clang, `pkg-config`, Meson, and Ninja;
-- development files for Wayland client/EGL, EGL/OpenGL, xkbcommon, PAM, and the polkit agent library, plus `wayland-scanner`;
+- development files for Wayland client, Vulkan 1.3, xkbcommon, PAM, and the polkit agent library, plus `wayland-scanner`, `glslangValidator`, and `spirv-dis` (SPIRV-Tools);
 - GLib/GIO runtime libraries. WirePlumber 0.5 development files are optional for the native audio integration.
 
 Wayland protocol XML files are vendored; no separate `wlr-protocols` package is needed.
@@ -64,7 +64,7 @@ From the repository root:
 ./build.sh publish   # Build native + static libraries, then publish NativeAOT
 ```
 
-Run inside your Wayland session. `./build.sh help` lists all commands; `native` and `managed` can build each side separately. A managed-only build still needs the native library built first.
+Run inside your Wayland session with a Vulkan 1.3 driver supporting dynamic rendering and premultiplied BGRA8 Wayland swapchains. `./build.sh help` lists all commands; `native` and `managed` can build each side separately. A managed-only build still needs the native library built first.
 
 The project native libraries use Clang with Meson's `debugoptimized` configuration (optimization enabled, debug symbols retained). Their Meson build tree lives in `Native/build/clang/`; `build.sh` copies the resulting shared/static libraries to `Native/build/` for managed builds and NativeAOT linking. This keeps existing GCC build metadata and cached publishing dependencies intact while switching compilers. The native build deliberately selects Clang regardless of `CC`.
 
@@ -139,7 +139,7 @@ Client IDs can be entered in Settings or supplied through `HYPRNETSHELL_GOOGLE_C
 
 ## Code layout
 
-`Application/` handles startup and shell orchestration; `Core/` contains features and bar modules; `GUI/` provides layout and controls; `Rendering/` owns OpenGL drawing; `Native/` handles Wayland and interop; `Generators/` embeds SVG assets.
+`Application/` handles startup and shell orchestration; `Core/` contains features and bar modules; `GUI/` provides layout and controls; `Rendering/` batches Vulkan draws and embeds SPIR-V shaders; `Native/` handles Vulkan, Wayland and interop; `Generators/` generates typed Vulkan bindings and embeds SVG assets.
 
 See [`AGENTS.md`](AGENTS.md) for architecture, development conventions, and validation commands.
 

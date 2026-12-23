@@ -1,4 +1,3 @@
-using HyprNetShell.Rendering.ShaderModels;
 using System.Numerics;
 
 using HyprNetShell.Rendering.Primitives;
@@ -7,7 +6,8 @@ namespace HyprNetShell.Rendering.Renderers;
 
 public sealed unsafe partial class Renderer
 {
-    private const int MAX_GRADIENT_STOPS = 64;
+    private const int MAX_GRADIENT_STOPS = RoundedUniforms.GRADIENT_POSITIONS_LENGTH < RoundedUniforms.GRADIENT_COLORS_LENGTH
+        ? RoundedUniforms.GRADIENT_POSITIONS_LENGTH : RoundedUniforms.GRADIENT_COLORS_LENGTH;
     private const float MAX_SHADOW_DISTANCE = 256.0f;
     private const int ROUNDED_MODE_SOLID = 0;
     private const int ROUNDED_MODE_BORDER = 1;
@@ -16,8 +16,8 @@ public sealed unsafe partial class Renderer
     private const int ROUNDED_MODE_PATH = 4;
     private const int ROUNDED_MODE_DASHED_BORDER = 5;
 
-    private readonly RoundedShader _roundedProgramShader;
-    private readonly RoundedGeometryBatch _roundedGeometry;
+    private readonly RoundedShader _roundedProgramShader = new();
+    private readonly List<float> _roundedGeometry = [];
 
     public void FillRoundedRect(Rect rect, float radius, Color color)
         => FillRoundedRect(rect, new BorderRadius(radius), color);
@@ -153,30 +153,28 @@ public sealed unsafe partial class Renderer
             innerRadius.TopLeft, innerRadius.TopRight, innerRadius.BottomRight, innerRadius.BottomLeft,
             mode, MathF.Max(shadowDistance, 0.0001f), padding, 0,
         ];
-        _roundedGeometry.Append(instance);
+        _roundedGeometry.AddRange(instance);
         RecordColoredDraw(6);
         if (gradient is null)
         {
             return;
         }
 
-        _roundedProgramShader.UploadGradient(gradient, gradientDirection, gradientOffset);
+        _roundedProgramShader.Uniforms.UploadGradient(gradient, gradientDirection, gradientOffset);
 
         FlushRoundedGeometry();
     }
 
     private void FlushRoundedGeometry()
     {
-        if (!_roundedGeometry.HasPendingGeometry)
+        if (_roundedGeometry.Count == 0)
         {
             return;
         }
 
-        _roundedProgramShader.Bind();
-        _roundedProgramShader.Viewport = new Vector2(Width, Height);
-        var bytes = _roundedGeometry.Upload();
+        var bytes = _gpu.Draw(_roundedProgramShader, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_roundedGeometry));
         RecordBufferUpload(bytes);
-        _roundedGeometry.Draw();
+        _roundedGeometry.Clear();
     }
 
     private static BorderRadius ClampCornerRadius(BorderRadius radius, float width, float height)

@@ -1,4 +1,4 @@
-#version 330 core
+#version 450
 const int MODE_SOLID = 0;
 const int MODE_BORDER = 1;
 const int MODE_GRADIENT = 2;
@@ -8,24 +8,27 @@ const int MODE_DASHED_BORDER = 5;
 const int MAX_PATH_SEGMENTS = 32;
 const int MAX_GRADIENT_STOPS = 64;
 
-in vec2 vLocalPosition;
-flat in vec2 vSize;
-flat in vec4 vRadii;
-flat in vec4 vColor;
-flat in int vMode;
-flat in vec4 vThickness;
-flat in vec4 vInnerRadii;
-flat in float vShadowDistance;
-uniform int uGradientDirection;
-uniform float uGradientOffset;
-uniform int uGradientStopCount;
-uniform float uGradientPositions[MAX_GRADIENT_STOPS];
-uniform vec4 uGradientColors[MAX_GRADIENT_STOPS];
-uniform vec4 uPathSegments[MAX_PATH_SEGMENTS];
-uniform int uPathSegmentCount;
-uniform vec4 uPathParameters;
-uniform vec4 uPathShadowColor;
-out vec4 FragColor;
+layout(location = 0) in vec2 vLocalPosition;
+layout(location = 1) flat in vec2 vSize;
+layout(location = 2) flat in vec4 vRadii;
+layout(location = 3) flat in vec4 vColor;
+layout(location = 4) flat in int vMode;
+layout(location = 5) flat in vec4 vThickness;
+layout(location = 6) flat in vec4 vInnerRadii;
+layout(location = 7) flat in float vShadowDistance;
+layout(std140, set = 0, binding = 1) uniform Draw
+{
+    int uGradientDirection;
+    float uGradientOffset;
+    int uGradientStopCount;
+    float uGradientPositions[MAX_GRADIENT_STOPS];
+    vec4 uGradientColors[MAX_GRADIENT_STOPS];
+    vec4 uPathSegments[MAX_PATH_SEGMENTS];
+    int uPathSegmentCount;
+    vec4 uPathParameters;
+    vec4 uPathShadowColor;
+};
+layout(location = 0) out vec4 FragColor;
 
 float boxDistance(vec2 point, vec2 size)
 {

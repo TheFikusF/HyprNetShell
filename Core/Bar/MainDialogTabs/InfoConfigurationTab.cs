@@ -239,7 +239,7 @@ internal sealed class InfoConfigurationTab(StatusBarServices services) : IMainDi
                 new("Version", typeof(StatusBarServices).Assembly.GetName().Version?.ToString() ?? "Unknown"),
                 new("Platform", "Linux · Hyprland · Wayland layer-shell"),
                 new("Runtime", RuntimeInformation.FrameworkDescription),
-                new("Rendering", "OpenGL / EGL · embedded fonts and SVG assets"),
+                new("Rendering", "Vulkan 1.3 · embedded fonts and SVG assets"),
                 new("Native layer", "C11 · Wayland, keyboard, pointer and scroll input"),
                 new("License", "MIT · third-party assets retain upstream licenses"),
                 new("Repository", REPOSITORY_URL),

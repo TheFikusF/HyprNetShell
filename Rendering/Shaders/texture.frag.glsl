@@ -1,16 +1,17 @@
-#version 330 core
-in vec2 vTexCoord;
-uniform sampler2D uTexture;
-uniform vec4 uColor;
-uniform bool uUseVertexColor;
-uniform float uCornerRadius;
-uniform vec2 uImageSize;
-in vec4 vColor;
-out vec4 FragColor;
+#version 450
+layout(location = 0) in vec2 vTexCoord;
+layout(set = 0, binding = 0) uniform sampler2D uTexture;
+layout(std140, set = 0, binding = 1) uniform Draw
+{
+    float uCornerRadius;
+    vec2 uImageSize;
+};
+layout(location = 1) in vec4 vColor;
+layout(location = 0) out vec4 FragColor;
 
 void main()
 {
-    FragColor = texture(uTexture, vTexCoord) * (uUseVertexColor ? vColor : uColor);
+    FragColor = texture(uTexture, vTexCoord) * vColor;
     if (uCornerRadius > 0.0)
     {
         vec2 position = (vTexCoord - 0.5) * uImageSize;

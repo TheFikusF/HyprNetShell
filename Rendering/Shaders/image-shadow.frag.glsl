@@ -1,9 +1,12 @@
-#version 330 core
-in vec2 vTexCoord;
-in vec4 vColor;
-uniform sampler2D uTexture;
-uniform vec2 uBlurStep;
-out vec4 FragColor;
+#version 450
+layout(location = 0) in vec2 vTexCoord;
+layout(location = 1) in vec4 vColor;
+layout(set = 0, binding = 0) uniform sampler2D uTexture;
+layout(std140, set = 0, binding = 1) uniform Draw
+{
+    vec2 uBlurStep;
+};
+layout(location = 0) out vec4 FragColor;
 
 // Emulate a transparent border, including bilinear coverage at the outer texels.
 // Repository textures use ClampToEdge, which otherwise extends opaque edges.

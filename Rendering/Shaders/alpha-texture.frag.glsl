@@ -1,8 +1,11 @@
-#version 330 core
-in vec2 vTexCoord;
-uniform sampler2D uAtlas;
-uniform vec4 uColor;
-out vec4 FragColor;
+#version 450
+layout(location = 0) in vec2 vTexCoord;
+layout(set = 0, binding = 0) uniform sampler2D uAtlas;
+layout(std140, set = 0, binding = 1) uniform Draw
+{
+    vec4 uColor;
+};
+layout(location = 0) out vec4 FragColor;
 
 void main()
 {

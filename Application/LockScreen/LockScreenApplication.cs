@@ -63,6 +63,7 @@ internal static class LockScreenApplication
             {
                 startInfo.ArgumentList.Add(entryPath);
             }
+
             startInfo.ArgumentList.Add("--lock");
             startInfo.ArgumentList.Add(transfer.Token);
 
@@ -93,12 +94,7 @@ internal static class LockScreenApplication
 
         var backgrounds = LockScreenBackground.Receive(backgroundToken);
         using var sessionLock = new SessionLock("hyprnetshell");
-        if (!sessionLock.MakeCurrent(0))
-        {
-            throw new InvalidOperationException("Failed to make the lock fallback EGL surface current.");
-        }
-
-        using var renderer = new Renderer((int)HyprLayer.TARGET_FRAMERATE, HyprLayer.GetProcAddress);
+        using var renderer = new Renderer((int)HyprLayer.TARGET_FRAMERATE, sessionLock.RendererHandle);
         var view = new LockScreenView();
         var opaqueBackground = ThemeManager.Current.Panel with {
             A = 1
@@ -115,7 +111,7 @@ internal static class LockScreenApplication
             foreach (var surface in sessionLock.Surfaces)
             {
                 backgrounds.TryGetValue(surface.Name, out var background);
-                if (!sessionLock.MakeCurrent(surface.Id))
+                if (!sessionLock.SelectOutput(surface.Id))
                 {
                     continue;
                 }
@@ -132,9 +128,10 @@ internal static class LockScreenApplication
                         status,
                         background));
                 }
+
                 Layout.DrawLayers();
                 renderer.EndFrame();
-                if (!sessionLock.SwapBuffers(surface.Id))
+                if (!sessionLock.Present(surface.Id))
                 {
                     break;
                 }

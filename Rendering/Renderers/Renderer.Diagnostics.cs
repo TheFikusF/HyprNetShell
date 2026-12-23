@@ -10,7 +10,7 @@ public sealed unsafe partial class Renderer
     private long _textDraws;
     private long _textureDraws;
     private long _coloredFlushes;
-    private long _glDrawCalls;
+    private long _drawCalls;
     private long _bufferUploads;
     private long _bufferUploadBytes;
     private long _roundedRects;
@@ -26,7 +26,7 @@ public sealed unsafe partial class Renderer
         _textDraws,
         _textureDraws,
         _coloredFlushes,
-        _glDrawCalls,
+        _drawCalls,
         _bufferUploads,
         _bufferUploadBytes,
         _roundedRects,
@@ -95,7 +95,7 @@ public sealed unsafe partial class Renderer
         {
             _bufferUploads++;
             _bufferUploadBytes += bytes;
-            _glDrawCalls++;
+            _drawCalls++;
         }
     }
 
@@ -107,7 +107,7 @@ public sealed unsafe partial class Renderer
             _coloredFlushes++;
             _bufferUploads++;
             _bufferUploadBytes += bytes;
-            _glDrawCalls++;
+            _drawCalls++;
         }
     }
 
@@ -119,7 +119,7 @@ public sealed unsafe partial class Renderer
         _textDraws = 0;
         _textureDraws = 0;
         _coloredFlushes = 0;
-        _glDrawCalls = 0;
+        _drawCalls = 0;
         _bufferUploads = 0;
         _bufferUploadBytes = 0;
         _roundedRects = 0;

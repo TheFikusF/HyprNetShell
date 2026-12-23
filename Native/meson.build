@@ -15,8 +15,7 @@ qr_includes = include_directories('build/zxing/include', is_system: true)
 both_libraries('hypr_qr', 'hypr_qr.cpp', include_directories: qr_includes,
     dependencies: zxing, link_args: ['-Wl,--exclude-libs,libZXing.a'], install: false)
 wayland_client = dependency('wayland-client')
-wayland_egl = dependency('wayland-egl')
-egl = dependency('egl')
+vulkan = dependency('vulkan', version: '>= 1.3')
 xkbcommon = dependency('xkbcommon')
 pam = dependency('pam')
 polkit_agent = dependency('polkit-agent-1')
@@ -111,6 +110,7 @@ endforeach
 
 hypr_layer_sources = [
     'hypr_layer.c',
+    'hypr_vulkan.c',
     'hypr_wallpaper.c',
     'hypr_temperature.c',
     'thumbnail_pool.c',
@@ -125,8 +125,7 @@ hypr_layer_sources = [
 ]
 hypr_layer_dependencies = [
     wayland_client,
-    wayland_egl,
-    egl,
+    vulkan,
     xkbcommon,
     pam,
     polkit_agent,

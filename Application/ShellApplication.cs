@@ -42,12 +42,7 @@ internal static class ShellApplication
     private static int RunShell()
     {
         using var layer = new HyprLayer(BAR_HEIGHT);
-        if (!layer.MakeCurrent(0))
-        {
-            throw new InvalidOperationException("Failed to make the fallback EGL surface current.");
-        }
-
-        using var renderer = new Renderer((int)HyprLayer.TARGET_FRAMERATE, HyprLayer.GetProcAddress);
+        using var renderer = new Renderer((int)HyprLayer.TARGET_FRAMERATE, layer.RendererHandle);
 #if HYPRNETSHELL_PERFORMANCE_PROFILING
         using var performanceProfiler = PerformanceProfiler.TryCreate();
         renderer.SetDiagnosticsEnabled(performanceProfiler is not null);
@@ -67,7 +62,6 @@ internal static class ShellApplication
         finally
         {
             loop.Dispose();
-            layer.MakeCurrent(0);
         }
     }
 }
@@ -450,17 +444,11 @@ internal sealed class ShellLoop : IDisposable
         _layer.SetOverviewOverlay(_authorizationDialog.IsOpen ? 0 : _services.Overview.RenderOutputId ?? 0);
         foreach (var output in _layer.Outputs)
         {
-            if (!_layer.MakeCurrent(output.Id))
+            if (_layer.SelectOutput(output.Id))
             {
-                if (_services.Overview.OwnerOutputId == output.Id)
-                {
-                    _services.Overview.Close();
-                }
-
-                continue;
+                RenderOutput(output);
             }
 
-            RenderOutput(output);
             if (!_authorizationDialog.IsOpen)
             {
                 RenderScreenshotOverlay(output);
@@ -510,6 +498,7 @@ internal sealed class ShellLoop : IDisposable
                 layer: RenderLayer.Dialog);
             dialogLayout.AddNode(_services.Dialogs.Draw(_services.CornerRadius));
         }
+
         PerformanceProfiler.End(_performanceProfiler, PerformancePhase.DrawDialog);
 
         if (!authorizationOpen && _services.Overview.RenderOutputId == output.Id)
@@ -544,9 +533,9 @@ internal sealed class ShellLoop : IDisposable
             _performanceProfiler,
             Layout.GetFrameMetrics(),
             _renderer.GetFrameMetrics());
-        PerformanceProfiler.Begin(_performanceProfiler, PerformancePhase.SwapBuffers);
-        _ = _layer.SwapBuffers(output.Id);
-        PerformanceProfiler.End(_performanceProfiler, PerformancePhase.SwapBuffers);
+        PerformanceProfiler.Begin(_performanceProfiler, PerformancePhase.Present);
+        _ = _layer.Present(output.Id);
+        PerformanceProfiler.End(_performanceProfiler, PerformancePhase.Present);
     }
 
     private void DrawScreenCorners(int width, int height, int windowRadius, int outset)
@@ -591,6 +580,7 @@ internal sealed class ShellLoop : IDisposable
             submitted = new SubmittedInputRegions();
             _submittedInputRegions.Add(output.Id, submitted);
         }
+
         submitted.Width = output.Width;
         submitted.Height = output.Height;
         submitted.Regions.Clear();
@@ -599,7 +589,7 @@ internal sealed class ShellLoop : IDisposable
 
     private void RenderScreenshotOverlay(HyprLayer.Output output)
     {
-        if (!_screenshots.IsSelecting(output.Id) || !_layer.MakeScreenshotCurrent(output.Id))
+        if (!_screenshots.IsSelecting(output.Id) || !_layer.SelectScreenshot(output.Id))
         {
             return;
         }
@@ -607,7 +597,7 @@ internal sealed class ShellLoop : IDisposable
         _renderer.BeginFrame(output.Width, output.Height);
         _screenshots.DrawOverlay(_renderer, output.Id);
         _renderer.EndFrame();
-        _ = _layer.SwapScreenshotBuffers(output.Id);
+        _ = _layer.PresentScreenshot(output.Id);
     }
 
     private void ShowScreenshotResult(

@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -13,184 +16,363 @@ namespace HyprNetShell.Generators;
 [Generator]
 public sealed class ShaderGenerator : IIncrementalGenerator
 {
-    private const string SHADER_ATTRIBUTE = "HyprNetShell.Rendering.ShaderAttribute";
-    private const string UNIFORM_ATTRIBUTE = "HyprNetShell.Rendering.UniformAttribute";
-    private static readonly DiagnosticDescriptor DeclarationError = new("HNGL001", "Invalid shader declaration", "{0}", "Shaders", DiagnosticSeverity.Error, true);
-    private static readonly DiagnosticDescriptor FileError = new("HNGL002", "Invalid shader file", "{0}", "Shaders", DiagnosticSeverity.Error, true);
-    private static readonly DiagnosticDescriptor UniformError = new("HNGL003", "Invalid uniform mapping", "{0}", "Shaders", DiagnosticSeverity.Error, true);
+    private sealed class Module
+    {
+        private readonly Dictionary<string, string[]> _definitions = new();
+        private readonly Dictionary<string, string> _decorations = new();
+        private readonly Dictionary<string, string> _members = new();
+
+        public Dictionary<string, string> Inputs { get; } = new();
+        public Dictionary<string, string> Outputs { get; } = new();
+        public string? Block { get; private set; }
+        public bool Sampler { get; private set; }
+
+        public Module(string assembly, bool vertex)
+        {
+            // spirv-dis --raw-id keeps IDs independent of GLSL names. All declarations
+            // precede the first function, including the block layout decorations.
+            var stage = vertex ? "Vertex" : "Fragment";
+            var entry = false;
+            foreach (var line in assembly.Split('\n'))
+            {
+                var words = Tokens(line);
+                if (words.Length == 0)
+                {
+                    continue;
+                }
+
+                if (words.Length >= 3 && words[2] == "OpFunction")
+                {
+                    break;
+                }
+
+                switch (words[0])
+                {
+                    case "OpEntryPoint":
+                        Require(words[1] == stage && words[3] == "\"main\"", $"Expected {stage} main.");
+                        entry = true;
+                        break;
+                    case "OpMemberName":
+                        _members[words[1] + "." + words[2]] = words[3].Trim('"');
+                        break;
+                    case "OpMemberDecorate" when words[3] == "Offset":
+                        _decorations[words[1] + "." + words[2] + ".Offset"] = words[4];
+                        break;
+                    case "OpDecorate":
+                        _decorations[words[1] + "." + words[2]] = words.Length > 3 ? words[3] : "";
+                        break;
+                    default:
+                        if (words.Length >= 3 && words[1] == "=")
+                        {
+                            _definitions.Add(words[0], words.Skip(2).ToArray());
+                        }
+
+                        break;
+                }
+            }
+
+            Require(entry, $"Missing {stage} entry point.");
+            foreach (var item in _definitions.Where(pair => pair.Value[0] == "OpVariable"))
+            {
+                var id = item.Key;
+                var type = _definitions[item.Value[1]][2];
+                var storage = item.Value[2];
+                if (storage == "Input" || storage == "Output")
+                {
+                    if (_decorations.TryGetValue(id + ".Location", out var location))
+                    {
+                        var signature = TypeName(type) + (_decorations.ContainsKey(id + ".Flat") ? " flat" : "");
+                        (storage == "Input" ? Inputs : Outputs).Add(location, signature);
+                    }
+
+                    continue;
+                }
+
+                if (storage == "Private")
+                {
+                    continue;
+                }
+
+                if (vertex)
+                {
+                    Require(storage == "PushConstant", "Vertex stage only supports viewport push constants.");
+                }
+                else
+                {
+                    var sampled = storage == "UniformConstant";
+                    var binding = sampled ? "0" : "1";
+                    Require((sampled || storage == "Uniform") && Decoration(id, "DescriptorSet") == "0" &&
+                        Decoration(id, "Binding") == binding, $"Expected {storage} at set 0 binding {binding}.");
+                    if (sampled)
+                    {
+                        var sampler = _definitions[type];
+                        Require(!Sampler && sampler[0] == "OpTypeSampledImage", "Expected one combined image sampler.");
+                        var image = _definitions[sampler[1]];
+                        Require(image[0] == "OpTypeImage" && TypeName(image[1]) == "float" &&
+                            string.Join(" ", image.Skip(2)) == "2D 0 0 0 1 Unknown", "Expected sampler2D.");
+                        Sampler = true;
+                        continue;
+                    }
+                }
+
+                Require(Block == null && _decorations.ContainsKey(type + ".Block") &&
+                    _definitions[type][0] == "OpTypeStruct", "Expected a single uniform or push constant block.");
+                Block = type;
+            }
+
+            if (vertex)
+            {
+                Require(Block != null && _definitions[Block].Length == 2 &&
+                    TypeName(_definitions[Block][1]) == "Vector2" && Decoration(Block + ".0", "Offset") == "0",
+                    "Native viewport push constant must be a single vec2 at offset zero.");
+            }
+        }
+
+        public void EmitBlock(StringBuilder source, string name, bool push = false)
+        {
+            var fields = new StringBuilder();
+            var arrays = new StringBuilder();
+            var constants = new StringBuilder();
+            var types = _definitions[Block!];
+            var size = 0;
+            for (var i = 1; i < types.Length; i++)
+            {
+                var member = Block + "." + (i - 1).ToString(CultureInfo.InvariantCulture);
+                var field = _members[member];
+                if (field.Length > 1 && field[0] == 'u' && char.IsUpper(field[1]))
+                {
+                    field = field.Substring(1);
+                }
+
+                field = char.ToUpperInvariant(field[0]) + field.Substring(1);
+                Require(SyntaxFacts.IsValidIdentifier(field), $"Invalid uniform name {field}.");
+                var offset = Number(Decoration(member, "Offset"));
+                var id = types[i];
+                var definition = _definitions[id];
+                var array = definition[0] == "OpTypeArray";
+                var type = TypeName(array ? definition[1] : id);
+                var bytes = type switch {
+                    "Vector4" => 16,
+                    "Vector3" => 12,
+                    "Vector2" => 8,
+                    _ => 4
+                };
+                if (array)
+                {
+                    var length = _definitions[definition[2]];
+                    Require(length[0] == "OpConstant", $"Array {field} requires a fixed length.");
+                    var count = Number(length[2]);
+                    var stride = Number(Decoration(id, "ArrayStride"));
+                    Require(count > 0 && stride >= bytes && stride % 16 == 0, $"Invalid std140 array {field}.");
+                    arrays.AppendLine($@"    [StructLayout(LayoutKind.Sequential, Size = {stride})]
+    public struct {field}Element
+    {{
+        public {type} Value;
+    }}
+
+    [InlineArray({count})]
+    public struct {field}Buffer
+    {{
+        private {field}Element _first;
+    }}
+");
+                    var constant = Regex.Replace(field, "([a-z0-9])([A-Z])", "$1_$2").ToUpperInvariant();
+                    constants.AppendLine($"    public const int {constant}_LENGTH = {count};");
+                    type = field + "Buffer";
+                    bytes = checked(stride * count);
+                }
+
+                Require(offset >= size && offset % 4 == 0, $"Invalid or overlapping offset for {field}.");
+                fields.AppendLine($"    [FieldOffset({offset})] public {type} {field};");
+                size = checked(offset + bytes);
+            }
+
+            Require(size > 0 && size <= 16384, $"Unsupported {name} size {size}.");
+            if (!push)
+            {
+                size = (size + 15) & ~15;
+            }
+
+            source.AppendLine($"[StructLayout(LayoutKind.Explicit, Size = {size})]");
+            source.AppendLine($"internal partial struct {name}\n{{");
+            source.Append(arrays).Append(constants).Append(fields).AppendLine("}");
+        }
+
+        private string Decoration(string id, string key) =>
+            _decorations.TryGetValue(id + "." + key, out var value) ? value :
+                throw new FormatException($"Missing {key} on {id}.");
+
+        private string TypeName(string id)
+        {
+            var type = _definitions[id];
+            return type[0] switch {
+                "OpTypeFloat" when type[1] == "32" => "float",
+                "OpTypeInt" when type[1] == "32" => type[2] == "1" ? "int" : "uint",
+                "OpTypeVector" when TypeName(type[1]) == "float" && type[2] is "2" or "3" or "4" => "Vector" + type[2],
+                _ => throw new FormatException($"Unsupported shader type {string.Join(" ", type)}.")
+            };
+        }
+    }
+
+    private static readonly DiagnosticDescriptor InvalidInterface = new("HNSVK001", "Invalid Vulkan shader interface",
+        "{0}", "Shaders", DiagnosticSeverity.Error, true);
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var classes = context.SyntaxProvider.ForAttributeWithMetadataName(SHADER_ATTRIBUTE,
+        var files = context.AdditionalTextsProvider
+            .Where(static file => file.Path.EndsWith(".spvasm", StringComparison.Ordinal))
+            .Select(static (file, token) => (Name: Path.GetFileName(file.Path), Text: file.GetText(token)?.ToString() ?? ""))
+            .Collect();
+        var declarations = context.SyntaxProvider.ForAttributeWithMetadataName(
+            "HyprNetShell.Rendering.ShaderAttribute",
             static (node, _) => node is ClassDeclarationSyntax,
-            static (syntax, _) => (INamedTypeSymbol)syntax.TargetSymbol);
-        var files = context.AdditionalTextsProvider.Where(static file => file.Path.EndsWith(".glsl", StringComparison.OrdinalIgnoreCase))
-            .Select(static (file, cancellation) => (Path: file.Path.Replace('\\', '/'), Text: file.GetText(cancellation)?.ToString())).Collect();
-        context.RegisterSourceOutput(classes.Combine(files), static (output, pair) => Generate(output, pair.Left, pair.Right));
-        var mappings = context.SyntaxProvider.ForAttributeWithMetadataName(UNIFORM_ATTRIBUTE,
-            static (node, _) => node is PropertyDeclarationSyntax,
-            static (syntax, _) => (IPropertySymbol)syntax.TargetSymbol);
-        context.RegisterSourceOutput(mappings, static (output, property) =>
-        {
-            if (!property.ContainingType.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == SHADER_ATTRIBUTE))
+            static (target, _) =>
             {
-                output.ReportDiagnostic(Diagnostic.Create(DeclarationError, property.Locations.FirstOrDefault(), "Uniform properties must belong directly to a Shader-attributed class."));
-            }
-        });
+                var type = (INamedTypeSymbol)target.TargetSymbol;
+                var syntax = (ClassDeclarationSyntax)target.TargetNode;
+                var arguments = target.Attributes[0].ConstructorArguments;
+                var valid = type.ContainingType == null && type.ContainingNamespace.ToDisplayString() == "HyprNetShell.Rendering" &&
+                    type.Arity == 0 && type.IsSealed && type.DeclaredAccessibility == Accessibility.Internal &&
+                    syntax.Modifiers.Any(SyntaxKind.PartialKeyword) && syntax.ParameterList == null;
+                return (Name: type.Name, Valid: valid, Location: syntax.Identifier.GetLocation(),
+                    Vertex: arguments.Length == 2 ? arguments[0].Value as string ?? "" : "",
+                    Fragment: arguments.Length == 2 ? arguments[1].Value as string ?? "" : "");
+            }).Collect();
+        var pipelines = context.CompilationProvider.Select(static (compilation, _) =>
+            compilation.GetTypeByMetadataName("HyprNetShell.Rendering.Pipeline")?.GetMembers()
+                .OfType<IFieldSymbol>().Where(field => field.HasConstantValue).Select(field => field.Name)
+                .ToImmutableArray() ?? ImmutableArray<string>.Empty);
+        context.RegisterSourceOutput(files.Combine(declarations).Combine(pipelines),
+            static (output, input) => Generate(output, input.Left.Left, input.Left.Right, input.Right));
     }
 
-    private static void Generate(SourceProductionContext context, INamedTypeSymbol type, ImmutableArray<(string Path, string? Text)> files)
+    private static void Generate(SourceProductionContext context, ImmutableArray<(string Name, string Text)> files,
+        ImmutableArray<(string Name, bool Valid, Location Location, string Vertex, string Fragment)> declarations,
+        ImmutableArray<string> expected)
     {
-        var location = type.Locations.FirstOrDefault();
-        if (type.IsStatic || type.IsAbstract || type.Arity != 0 || type.ContainingType != null || type.BaseType?.SpecialType != SpecialType.System_Object ||
-            type.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is not ClassDeclarationSyntax declaration || !declaration.Modifiers.Any(SyntaxKind.PartialKeyword)))
+        if (files.IsEmpty && declarations.IsEmpty)
         {
-            context.ReportDiagnostic(Diagnostic.Create(DeclarationError, location, "Shader must be a top-level, non-generic, non-static partial class with no base class."));
             return;
         }
 
-        if (type.InstanceConstructors.Any(constructor => !constructor.IsImplicitlyDeclared) ||
-            type.GetMembers().Any(member => member.Name is "Id" or "Gl" or "Bind" or "Dispose" or "ThrowIfDisposed"))
+        var current = "Shader declarations";
+        var diagnosticLocation = Location.None;
+        try
         {
-            context.ReportDiagnostic(Diagnostic.Create(DeclarationError, location, "Shader constructors and Id/Gl/Bind/Dispose/ThrowIfDisposed members are reserved for generated ownership."));
-            return;
-        }
-
-        var attribute = type.GetAttributes().First(item => item.AttributeClass?.ToDisplayString() == SHADER_ATTRIBUTE);
-        var sources = new string[2];
-        for (var index = 0; index < 2; index++)
-        {
-            var path = (attribute.ConstructorArguments[index].Value as string)?.Replace('\\', '/');
-            var matches = files.Where(file => !string.IsNullOrWhiteSpace(path) && (file.Path == path || file.Path.EndsWith("/" + path, StringComparison.Ordinal))).ToArray();
-            if (matches.Length != 1 || matches[0].Text == null)
+            var inputs = files.ToDictionary(file => file.Name, file => file.Text);
+            var source = new StringBuilder(@"// <auto-generated/>
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+namespace HyprNetShell.Rendering;
+");
+            var creation = new StringBuilder();
+            var modules = new Dictionary<string, Module>();
+            var pipelines = new HashSet<string>();
+            foreach (var declaration in declarations.OrderBy(item => item.Name, StringComparer.Ordinal))
             {
-                context.ReportDiagnostic(Diagnostic.Create(FileError, location, $"Shader file '{path}' must match exactly one readable GLSL AdditionalFile."));
-                return;
-            }
-
-            sources[index] = matches[0].Text!;
-        }
-
-        var uniforms = new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal);
-        var capacities = new System.Collections.Generic.Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var source in sources)
-        {
-            var stripped = Regex.Replace(source, @"/\*[\s\S]*?\*/|//[^\r\n]*", "");
-            var constants = Regex.Matches(stripped, @"\bconst\s+int\s+(\w+)\s*=\s*([0-9]+)\s*;")
-                .Cast<Match>().GroupBy(match => match.Groups[1].Value)
-                .ToDictionary(group => group.Key, group => group.First().Groups[2].Value);
-            foreach (Match match in Regex.Matches(stripped, @"\buniform\s+(\w+)\s+(\w+)\s*(\[[^\]]+\])?\s*;"))
-            {
-                var uniformType = match.Groups[1].Value + (match.Groups[3].Success ? "[]" : "");
-                var name = match.Groups[2].Value;
-                var capacity = 0;
-                if (match.Groups[3].Success)
+                diagnosticLocation = declaration.Location;
+                current = declaration.Name;
+                Require(declaration.Valid && current.EndsWith("Shader", StringComparison.Ordinal),
+                    "Expected an internal sealed partial class named <Pipeline>Shader in HyprNetShell.Rendering.");
+                var name = current.Substring(0, current.Length - "Shader".Length);
+                Require(expected.Contains(name) && pipelines.Add(name), $"Unknown or duplicate pipeline {name}.");
+                var vertex = Load(declaration.Vertex, ".vert");
+                var layout = name switch {
+                    "Colored" => new[] { "Vector2", "Vector4" },
+                    "Rounded" => Enumerable.Repeat("Vector4", 6).ToArray(),
+                    "Alpha" or "Emoji" => new[] { "Vector2", "Vector2" },
+                    _ => new[] { "Vector2", "Vector2", "Vector4" }
+                };
+                var start = name == "Rounded" ? 1 : 0;
+                Require(vertex.Inputs.Count == layout.Length, $"Unexpected vertex attribute count for {name}.");
+                for (var i = 0; i < layout.Length; i++)
                 {
-                    var size = match.Groups[3].Value.Trim('[', ']', ' ', '\t', '\r', '\n');
-                    if (constants.TryGetValue(size, out var constant))
-                    {
-                        size = constant;
-                    }
-
-                    if (!int.TryParse(size, out capacity) || capacity <= 0)
-                    {
-                        context.ReportDiagnostic(Diagnostic.Create(UniformError, location, $"Uniform '{name}' requires a positive fixed array size (integer literal or const int literal)."));
-                        return;
-                    }
+                    var location = (start + i).ToString(CultureInfo.InvariantCulture);
+                    Require(vertex.Inputs.TryGetValue(location, out var actual) && actual == layout[i],
+                        $"{name} requires {layout[i]} at vertex input location {location} for hypr_vulkan.c.");
                 }
 
-                if (uniforms.TryGetValue(name, out var existing) && (existing != uniformType || capacities[name] != capacity))
+                var fragment = Load(declaration.Fragment, ".frag");
+                Require((fragment.Block != null) == (name is not ("Colored" or "Svg")),
+                    $"Unexpected draw block layout for {name}.");
+                foreach (var input in fragment.Inputs)
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(UniformError, location, $"Uniform '{name}' has conflicting stage types."));
-                    return;
+                    Require(vertex.Outputs.TryGetValue(input.Key, out var output) && output == input.Value,
+                        $"{name} requires {input.Value} at vertex output location {input.Key}.");
                 }
 
-                uniforms[name] = uniformType;
-                capacities[name] = capacity;
-            }
-        }
+                Require(fragment.Outputs.Count == 1 && fragment.Outputs.TryGetValue("0", out var color) && color == "Vector4",
+                    "Expected one vec4 color output at location zero.");
+                if (pipelines.Count == 1)
+                {
+                    vertex.EmitBlock(source, "FramePushConstants", true);
+                }
 
-        var fields = new StringBuilder();
-        var properties = new StringBuilder();
-        var initialization = new StringBuilder();
-        var mapped = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
-        foreach (var property in type.GetMembers().OfType<IPropertySymbol>())
+                if (fragment.Block != null)
+                {
+                    fragment.EmitBlock(source, name + "Uniforms");
+                }
+
+                var baseType = fragment.Block == null ? "Shader" : $"Shader<{name}Uniforms>";
+                source.AppendLine($"internal sealed partial class {name}Shader() : {baseType}(Pipeline.{name})\n{{");
+                if (fragment.Sampler)
+                {
+                    source.AppendLine("    public const int SAMPLER_BINDING = 0;");
+                }
+
+                if (fragment.Block != null)
+                {
+                    source.AppendLine("    public const int UNIFORM_BINDING = 1;");
+                }
+
+                source.AppendLine("}");
+                creation.AppendLine($"        Create(Pipeline.{name}, \"{declaration.Vertex}\", \"{declaration.Fragment}\");");
+
+                Module Load(string stage, string suffix)
+                {
+                    Require(stage.EndsWith(suffix, StringComparison.Ordinal) && Regex.IsMatch(stage, @"^[A-Za-z0-9_-]+\.(vert|frag)$"),
+                        $"Expected a stage name ending in {suffix}, got '{stage}'.");
+                    current = stage + ".spvasm";
+                    if (!modules.TryGetValue(current, out var module))
+                    {
+                        Require(inputs.ContainsKey(current), $"Missing module for {name}.");
+                        module = new Module(inputs[current], suffix == ".vert");
+                        modules.Add(current, module);
+                    }
+
+                    return module;
+                }
+            }
+
+            current = "Shader declarations";
+            diagnosticLocation = Location.None;
+            var missing = expected.Except(pipelines).ToArray();
+            Require(missing.Length == 0, $"Missing [Shader] declarations for {string.Join(", ", missing)}.");
+            source.AppendLine($@"internal sealed unsafe partial class VulkanRenderer
+{{
+    private void CreatePipelines()
+    {{
+{creation}    }}
+}}");
+            context.AddSource("ShaderBindings.g.cs", SourceText.From(source.ToString(), Encoding.UTF8));
+        }
+        catch (Exception exception) when (exception is FormatException or ArgumentException or
+            IndexOutOfRangeException or KeyNotFoundException or OverflowException)
         {
-            var mapping = property.GetAttributes().FirstOrDefault(item => item.AttributeClass?.ToDisplayString() == UNIFORM_ATTRIBUTE);
-            if (mapping == null)
-            {
-                continue;
-            }
-
-            var name = mapping.ConstructorArguments[0].Value as string ?? "";
-            var syntax = property.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() as PropertyDeclarationSyntax;
-            var array = property.Type as IArrayTypeSymbol;
-            var clr = (array?.ElementType ?? property.Type).ToDisplayString();
-            var expected = clr switch {
-                "float" => "float",
-                "int" => "int",
-                "bool" => "bool",
-                "System.Numerics.Vector2" => "vec2",
-                "System.Numerics.Vector3" => "vec3",
-                "System.Numerics.Vector4" => "vec4",
-                _ => ""
-            };
-            var isArray = array != null;
-            if (isArray)
-            {
-                expected = array!.Rank == 1 && (expected == "float" || expected.StartsWith("vec", StringComparison.Ordinal)) ? expected + "[]" : "";
-            }
-
-            if (property.IsStatic || property.IsIndexer || property.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.Private) ||
-                type.GetMembers(property.Name + "Location").Length != 0 || type.GetMembers("_location" + property.Name).Length != 0 ||
-                syntax == null || !syntax.Modifiers.Any(SyntaxKind.PartialKeyword) ||
-                syntax.AccessorList?.Accessors.Count != 2 || syntax.AccessorList.Accessors.Any(accessor => accessor.Body != null || accessor.ExpressionBody != null || accessor.Modifiers.Count != 0) ||
-                property.GetMethod == null || property.SetMethod == null || property.SetMethod.IsInitOnly ||
-                !uniforms.TryGetValue(name, out var glsl) || expected == "" || (glsl != expected && !(!isArray && clr == "int" && glsl == "sampler2D")) || !mapped.Add(name))
-            {
-                context.ReportDiagnostic(Diagnostic.Create(UniformError, property.Locations.FirstOrDefault(), $"'{property.Name}' must be an instance partial get/set property with a supported type matching unique GLSL uniform '{name}'."));
-                return;
-            }
-
-            var identifier = "@" + property.Name;
-            var field = "_location" + property.Name;
-            if (isArray)
-            {
-                GenerateArray(property, name, expected, capacities[name], fields, initialization, properties);
-                continue;
-            }
-
-            fields.AppendLine($"    private readonly int {field};");
-            initialization.AppendLine($"            {field} = gl.GetUniformLocation(Id, {Literal(name)});");
-            var access = property.DeclaredAccessibility == Accessibility.Public ? "public" : property.DeclaredAccessibility == Accessibility.Internal ? "internal" : "private";
-            var fullType = property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            var components = expected == "vec2" ? 2 : expected == "vec3" ? 3 : expected == "vec4" ? 4 : 1;
-            var readType = clr == "int" || clr == "bool" ? "int" : "float";
-            var result = clr == "bool" ? "values[0] != 0" : components == 1 ? "values[0]" : $"new {fullType}({string.Join(", ", Enumerable.Range(0, components).Select(i => $"values[{i}]"))})";
-            var arguments = clr == "bool" ? "value ? 1 : 0" : components == 1 ? "value" : string.Join(", ", new[] { "X", "Y", "Z", "W" }.Take(components).Select(component => "value." + component));
-            properties.AppendLine($"    internal int {property.Name}Location => {field};");
-            properties.AppendLine($"    {access} partial {fullType} {identifier}\n    {{\n        get\n        {{\n            ThrowIfDisposed();\n            {readType}* values = stackalloc {readType}[{components}];\n            for (var i = 0; i < {components}; i++)\n            {{\n                values[i] = 0;\n            }}\n\n            if ({field} >= 0)\n            {{\n                Gl.GetUniform(Id, {field}, values);\n            }}\n\n            return {result};\n        }}\n\n        set\n        {{\n            ThrowIfDisposed();\n            if ({field} < 0)\n            {{\n                return;\n            }}\n\n            var previous = Gl.GetInteger(global::Silk.NET.OpenGL.GetPName.CurrentProgram);\n            var bindingChanged = (uint)previous != Id;\n            if (bindingChanged)\n            {{\n                Gl.UseProgram(Id);\n            }}\n\n            try\n            {{\n                Gl.Uniform{components}({field}, {arguments});\n            }}\n\n            finally\n            {{\n                if (bindingChanged)\n                {{\n                    Gl.UseProgram((uint)previous);\n                }}\n            }}\n        }}\n    }}\n");
+            context.ReportDiagnostic(Diagnostic.Create(InvalidInterface, diagnosticLocation, $"{current}: {exception.Message}"));
         }
-
-        var ns = type.ContainingNamespace.IsGlobalNamespace ? "" : $"namespace {type.ContainingNamespace.ToDisplayString()};\n";
-        var code = $"// <auto-generated/>\n#nullable enable\n{ns}\nunsafe partial class @{type.Name} : global::HyprNetShell.Rendering.ShaderProgram\n{{\n{fields}\n{properties}\n    public @{type.Name}(global::Silk.NET.OpenGL.GL gl)\n        : base(gl, {Literal(sources[0])}, {Literal(sources[1])}, {Literal(type.Name)})\n    {{\n        try\n        {{\n{initialization}        }}\n\n        catch\n        {{\n            Dispose();\n            throw;\n        }}\n    }}\n}}\n";
-        context.AddSource(type.ToDisplayString().Replace('.', '_') + ".Shader.g.cs", SourceText.From(code, Encoding.UTF8));
     }
 
-    private static void GenerateArray(IPropertySymbol property, string name, string expected, int capacity,
-        StringBuilder fields, StringBuilder initialization, StringBuilder properties)
+    private static int Number(string value) => int.Parse(value, CultureInfo.InvariantCulture);
+
+    private static string[] Tokens(string line) => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+    private static void Require(bool condition, string message)
     {
-        var field = "_location" + property.Name;
-        var element = ((IArrayTypeSymbol)property.Type).ElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        var fullType = property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        var access = property.DeclaredAccessibility == Accessibility.Public ? "public" : property.DeclaredAccessibility == Accessibility.Internal ? "internal" : "private";
-        var components = expected == "vec2[]" ? 2 : expected == "vec3[]" ? 3 : expected == "vec4[]" ? 4 : 1;
-        var result = components == 1 ? "values[0]" : $"new {element}({string.Join(", ", Enumerable.Range(0, components).Select(i => $"values[{i}]"))})";
-        fields.AppendLine($"    private readonly int[] {field};");
-        initialization.AppendLine($"            {field} = new int[{capacity}];\n            for (var i = 0; i < {capacity}; i++)\n            {{\n                {field}[i] = gl.GetUniformLocation(Id, {Literal(name + "[")} + i.ToString(global::System.Globalization.CultureInfo.InvariantCulture) + \"]\");\n            }}\n");
-        properties.AppendLine($"    internal int {property.Name}Location => {field}[0];");
-        properties.AppendLine($"    {access} partial {fullType} @{property.Name}\n    {{\n        get\n        {{\n            ThrowIfDisposed();\n            var result = new {element}[{capacity}];\n            float* values = stackalloc float[{components}];\n            for (var i = 0; i < result.Length; i++)\n            {{\n                if ({field}[i] < 0)\n                {{\n                    continue;\n                }}\n\n                Gl.GetUniform(Id, {field}[i], values);\n                result[i] = {result};\n            }}\n\n            return result;\n        }}\n\n        set\n        {{\n            ThrowIfDisposed();\n            global::System.ArgumentNullException.ThrowIfNull(value);\n            if (value.Length > {capacity})\n            {{\n                throw new global::System.ArgumentException(\"Uniform array exceeds its declared capacity of {capacity}.\", nameof(value));\n            }}\n\n            if (value.Length == 0 || {field}[0] < 0)\n            {{\n                return;\n            }}\n\n            var previous = Gl.GetInteger(global::Silk.NET.OpenGL.GetPName.CurrentProgram);\n            var bindingChanged = (uint)previous != Id;\n            if (bindingChanged)\n            {{\n                Gl.UseProgram(Id);\n            }}\n\n            try\n            {{\n                fixed ({element}* data = value)\n                {{\n                    Gl.Uniform{components}({field}[0], (uint)value.Length, (float*)data);\n                }}\n            }}\n\n            finally\n            {{\n                if (bindingChanged)\n                {{\n                    Gl.UseProgram((uint)previous);\n                }}\n            }}\n        }}\n    }}\n");
+        if (!condition)
+        {
+            throw new FormatException(message);
+        }
     }
-
-    private static string Literal(string value) => SymbolDisplay.FormatLiteral(value, true);
 }

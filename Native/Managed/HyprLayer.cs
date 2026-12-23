@@ -82,25 +82,17 @@ public sealed class HyprLayer : IDisposable
             Id = id;
         }
 
-        public ulong Id
-        {
-            get;
-        }
+        public ulong Id { get; }
+
         public string Name { get; internal set; } = "";
-        public int Width
-        {
-            get; internal set;
-        }
-        public int Height
-        {
-            get; internal set;
-        }
+        public int Width { get; internal set; }
+
+        public int Height { get; internal set; }
+
         public LayoutInput Input { get; internal set; } = LayoutInput.None;
         public int PressedKey { get; internal set; } = -1;
-        public bool ControlPressed
-        {
-            get; internal set;
-        }
+        public bool ControlPressed { get; internal set; }
+
         public bool ShiftPressed { get; internal set; }
         public string TextInput { get; internal set; } = "";
 
@@ -151,7 +143,7 @@ public sealed class HyprLayer : IDisposable
         }
     }
 
-    public static IntPtr GetProcAddress(string name) => NativeMethods.hypr_layer_get_proc_address(name);
+    public IntPtr RendererHandle => NativeMethods.hypr_layer_renderer(_layer);
 
     public bool Update() => Update(null);
 
@@ -172,8 +164,8 @@ public sealed class HyprLayer : IDisposable
             return false;
         }
 
-        NativeMethods.hypr_layer_poll_events(_layer);
-        if (NativeMethods.hypr_layer_should_close(_layer) != 0)
+        if (NativeMethods.hypr_layer_poll_events(_layer) == 0 ||
+            NativeMethods.hypr_layer_should_close(_layer) != 0)
         {
             return false;
         }
@@ -195,17 +187,17 @@ public sealed class HyprLayer : IDisposable
         return true;
     }
 
-    public bool MakeCurrent(ulong outputId) =>
-        _layer != IntPtr.Zero && NativeMethods.hypr_layer_make_current(_layer, outputId) != 0;
+    public bool SelectOutput(ulong outputId) =>
+        _layer != IntPtr.Zero && NativeMethods.hypr_layer_select_output(_layer, outputId) != 0;
 
-    public bool SwapBuffers(ulong outputId) =>
-        _layer != IntPtr.Zero && NativeMethods.hypr_layer_swap_buffers(_layer, outputId) != 0;
+    public bool Present(ulong outputId) =>
+        _layer != IntPtr.Zero && NativeMethods.hypr_layer_present(_layer, outputId) != 0;
 
-    public bool MakeScreenshotCurrent(ulong outputId) =>
-        _layer != IntPtr.Zero && NativeMethods.hypr_layer_make_screenshot_current(_layer, outputId) != 0;
+    public bool SelectScreenshot(ulong outputId) =>
+        _layer != IntPtr.Zero && NativeMethods.hypr_layer_select_screenshot(_layer, outputId) != 0;
 
-    public bool SwapScreenshotBuffers(ulong outputId) =>
-        _layer != IntPtr.Zero && NativeMethods.hypr_layer_swap_screenshot_buffers(_layer, outputId) != 0;
+    public bool PresentScreenshot(ulong outputId) =>
+        _layer != IntPtr.Zero && NativeMethods.hypr_layer_present_screenshot(_layer, outputId) != 0;
 
     public CapturedImage? CaptureOutput(ulong outputId)
     {

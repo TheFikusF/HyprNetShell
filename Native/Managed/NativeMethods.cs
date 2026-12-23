@@ -53,10 +53,10 @@ internal static partial class NativeMethods
     internal static partial int hypr_layer_get_output_name(IntPtr layer, ulong outputId, [Out] byte[] buffer, int bufferSize);
 
     [LibraryImport(HYPR_LAYER_LIBRARY)]
-    internal static partial int hypr_layer_make_current(IntPtr layer, ulong outputId);
+    internal static partial int hypr_layer_select_output(IntPtr layer, ulong outputId);
 
     [LibraryImport(HYPR_LAYER_LIBRARY)]
-    internal static partial int hypr_layer_swap_buffers(IntPtr layer, ulong outputId);
+    internal static partial int hypr_layer_present(IntPtr layer, ulong outputId);
 
     [LibraryImport(HYPR_LAYER_LIBRARY)]
     internal static partial int hypr_layer_set_input_regions(
@@ -75,10 +75,10 @@ internal static partial class NativeMethods
     internal static partial int hypr_layer_set_screenshot_overlay(IntPtr layer, ulong outputId);
 
     [LibraryImport(HYPR_LAYER_LIBRARY)]
-    internal static partial int hypr_layer_make_screenshot_current(IntPtr layer, ulong outputId);
+    internal static partial int hypr_layer_select_screenshot(IntPtr layer, ulong outputId);
 
     [LibraryImport(HYPR_LAYER_LIBRARY)]
-    internal static partial int hypr_layer_swap_screenshot_buffers(IntPtr layer, ulong outputId);
+    internal static partial int hypr_layer_present_screenshot(IntPtr layer, ulong outputId);
 
     [LibraryImport(HYPR_LAYER_LIBRARY)]
     internal static partial int hypr_layer_capture_output(IntPtr layer, ulong outputId);
@@ -183,8 +183,11 @@ internal static partial class NativeMethods
         [Out] byte[] buffer,
         int bufferSize);
 
-    [LibraryImport(HYPR_LAYER_LIBRARY, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial IntPtr hypr_layer_get_proc_address(string name);
+    [LibraryImport(HYPR_LAYER_LIBRARY)]
+    internal static partial IntPtr hypr_layer_renderer(IntPtr layer);
+
+    [LibraryImport(HYPR_LAYER_LIBRARY)]
+    internal static partial IntPtr hypr_lock_renderer(IntPtr sessionLock);
 
     [LibraryImport(HYPR_LAYER_LIBRARY, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial IntPtr hypr_lock_create(string pamService);
@@ -224,10 +227,10 @@ internal static partial class NativeMethods
         int bufferSize);
 
     [LibraryImport(HYPR_LAYER_LIBRARY)]
-    internal static partial int hypr_lock_make_current(IntPtr sessionLock, ulong surfaceId);
+    internal static partial int hypr_lock_select_output(IntPtr sessionLock, ulong surfaceId);
 
     [LibraryImport(HYPR_LAYER_LIBRARY)]
-    internal static partial int hypr_lock_swap_buffers(IntPtr sessionLock, ulong surfaceId);
+    internal static partial int hypr_lock_present(IntPtr sessionLock, ulong surfaceId);
 
     [LibraryImport(HYPR_LAYER_LIBRARY)]
     internal static partial int hypr_lock_get_password_length(IntPtr sessionLock);

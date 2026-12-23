@@ -6,10 +6,10 @@ This file is a repository guide for coding agents and contributors working on Hy
 
 HyprNetShell is a Linux-only Hyprland shell/status bar. It combines:
 
-- a C native library for Wayland `wlr-layer-shell`, EGL, pointer, keyboard, and scroll input;
+- a C native library for Wayland `wlr-layer-shell`, Vulkan, pointer, keyboard, and scroll input;
 - a .NET 11 application loop and shell feature orchestration;
 - a custom retained node layout/input system;
-- an unsafe OpenGL renderer;
+- an unsafe Vulkan renderer;
 - a Roslyn source generator that embeds SVG assets as strongly typed C# values.
 
 The application deliberately does not use GTK, Qt, Avalonia, SDL, GLFW, or a normal desktop window. Do not introduce one of these frameworks unless the task explicitly calls for a fundamental architecture change.
@@ -64,7 +64,7 @@ HyprNetShell/
 ├── Native/
 │   ├── Managed/                       HyprLayer/session-lock wrappers and P/Invoke declarations
 │   ├── meson.build                    Native shared/static library build
-│   ├── hypr_layer.c                   Wayland, layer-shell, EGL, and input implementation
+│   ├── hypr_layer.c                   Wayland, layer-shell, Vulkan, and input implementation
 │   ├── hypr_layer.h                   Public C ABI
 │   └── protocols/                     Vendored Wayland protocol XML
 ├── Properties/PublishProfiles/        NativeAOT publish profile
@@ -84,10 +84,10 @@ Generated and local output directories such as `bin/`, `obj/`, `.idea/`, and `Na
 
 1. `HyprLayer.Update()` polls native events and creates managed input state.
 2. Input is forwarded to `StatusBar` and `GUI.Layout`.
-3. `Renderer.BeginFrame()` starts OpenGL drawing.
+3. `Renderer.BeginFrame()` starts Vulkan drawing.
 4. `StatusBar.Draw()` builds and draws node trees.
 5. GUI input rectangles are sent back to the native Wayland surface.
-6. The renderer flushes and EGL swaps buffers.
+6. The renderer flushes and Vulkan presents each swapchain image.
 
 Keep the executable thin. Shell modules and services belong in `Core`; reusable nodes belong in `GUI`; drawing operations belong in `Rendering`.
 
@@ -122,9 +122,9 @@ When adding a node:
 
 ### Rendering
 
-`Rendering` owns unsafe and OpenGL-specific code. It loads OpenGL through the proc-address callback supplied by the EGL native layer. `IRenderApi` is the abstraction used by higher projects.
+`Rendering` batches geometry and embeds SPIR-V modules. `Native/hypr_vulkan.c` owns the Vulkan device, pipelines and swapchains. `IRenderApi` is the abstraction used by higher projects.
 
-Add generic drawing capabilities to `IRenderApi` and `Renderer` together. Keep GL resources owned and disposed in `Rendering`; do not leak Silk.NET types into `Core` or `GUI`. Fonts are embedded resources, while SVG/image resources are decoded and cached by the texture repository.
+Add generic drawing capabilities to `IRenderApi` and `Renderer` together. Keep Vulkan resources owned and disposed in the native renderer; do not leak GPU handles into `Core` or `GUI`. Fonts are embedded resources, while SVG/image resources are decoded and cached by the texture repository.
 
 ### Generators and assets
 
@@ -148,7 +148,7 @@ Do not edit files under `obj/` produced by the generator.
 - the `NativeMethods` declarations in `Native/Managed/NativeMethods.cs`;
 - the managed wrapper in `Native/Managed/HyprLayer.cs` when behavior or ownership changes.
 
-The native object owns Wayland globals, surfaces, seats/input objects, xkb state, and EGL resources. Preserve deterministic cleanup and error propagation through `hypr_layer_has_error`. Do not throw C++ exceptions or expose C++ ABI types; this is a C11 library.
+The native object owns Wayland globals, surfaces, seats/input objects, xkb state, and Vulkan resources. Preserve deterministic cleanup and error propagation through `hypr_layer_has_error`. Do not throw C++ exceptions or expose C++ ABI types; this is a C11 library.
 
 The full-output transparent surface reserves only the configured top bar height. Its Wayland input region is dynamically restricted to rectangles supplied by the managed layout. Changes to surface size, exclusive zone, anchors, keyboard interactivity, or input regions can affect compositor behavior and require an in-session test.
 
@@ -191,7 +191,7 @@ Do not silently swallow runtime failures. Any caught exception or unsuccessful e
 - Keep unsafe code and native resource handling concentrated in `Rendering` or the interop layer.
 - Prefer records/record structs for snapshots and value types.
 - Preserve cancellation and timeout behavior in asynchronous services.
-- Implement `IDisposable` for owners of processes, tasks, D-Bus connections, native handles, or GL resources.
+- Implement `IDisposable` for owners of processes, tasks, D-Bus connections, native handles, or Vulkan resources.
 - Dispose in reverse ownership order and make shutdown tolerant of already-exited external processes.
 - Do not add comments that merely narrate code; document non-obvious protocol, ownership, and concurrency constraints.
 - Avoid new dependencies when the existing architecture or platform APIs can solve the task cleanly.

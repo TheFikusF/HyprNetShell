@@ -4,8 +4,7 @@
 #include "thumbnail_dimensions.h"
 #include "thumbnail_pool.h"
 
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
+#include "hypr_vulkan.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -20,7 +19,6 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
-#include <wayland-egl.h>
 #include <xkbcommon/xkbcommon.h>
 
 #include "cursor-shape-v1-client-protocol.h"
@@ -75,8 +73,7 @@ struct hypr_bar
 
     struct wl_surface *surface;
     struct zwlr_layer_surface_v1 *layer_surface;
-    struct wl_egl_window *egl_window;
-    EGLSurface egl_surface;
+    struct vk_target *target;
     int width;
     int height;
     int configured;
@@ -87,8 +84,7 @@ struct hypr_bar
 
     struct wl_surface *screenshot_surface;
     struct zwlr_layer_surface_v1 *screenshot_layer_surface;
-    struct wl_egl_window *screenshot_egl_window;
-    EGLSurface screenshot_egl_surface;
+    struct vk_target *screenshot_target;
     int screenshot_width;
     int screenshot_height;
     int screenshot_configured;
@@ -160,10 +156,7 @@ struct hypr_layer
     struct xkb_keymap *xkb_keymap;
     struct xkb_state *xkb_state;
 
-    EGLDisplay egl_display;
-    EGLConfig egl_config;
-    EGLContext egl_context;
-    EGLSurface fallback_surface;
+    struct vk_renderer *renderer;
 
     struct hypr_bar *bars;
     struct hypr_bar *pointer_focus;
@@ -218,24 +211,6 @@ static void fail_fatal(struct hypr_layer *layer, const char *message)
         layer->has_error = 1;
         layer->should_close = 1;
     }
-}
-
-static void fail_egl_fatal(struct hypr_layer *layer, const char *message)
-{
-    EGLint error = eglGetError();
-    fprintf(stderr, "hypr_layer: %s (EGL error 0x%04x)\n", message, error);
-    if (layer != NULL)
-    {
-        layer->has_error = 1;
-        layer->should_close = 1;
-    }
-}
-
-static void fail_bar_egl(const struct hypr_bar *bar, const char *message)
-{
-    EGLint error = eglGetError();
-    fprintf(stderr, "hypr_layer: output %llu: %s (EGL error 0x%04x)\n",
-            (unsigned long long)(bar != NULL ? bar->id : 0), message, error);
 }
 
 static struct hypr_bar *find_bar(const struct hypr_layer *layer, uint64_t id)
@@ -318,91 +293,6 @@ static void mark_bar_closed(struct hypr_bar *bar)
         bar->active = 0;
         bar->layer->topology_serial++;
     }
-}
-
-static int make_fallback_current(struct hypr_layer *layer)
-{
-    if (layer == NULL || layer->egl_display == EGL_NO_DISPLAY ||
-        layer->egl_context == EGL_NO_CONTEXT ||
-        layer->fallback_surface == EGL_NO_SURFACE)
-    {
-        return 0;
-    }
-
-    if (!eglMakeCurrent(layer->egl_display, layer->fallback_surface,
-                        layer->fallback_surface, layer->egl_context))
-    {
-        fail_egl_fatal(layer, "eglMakeCurrent failed for the fallback surface");
-        return 0;
-    }
-
-    return 1;
-}
-
-static void destroy_bar_egl_surface(struct hypr_bar *bar)
-{
-    if (bar == NULL)
-    {
-        return;
-    }
-
-    struct hypr_layer *layer = bar->layer;
-    if (bar->egl_surface != EGL_NO_SURFACE &&
-        layer->egl_display != EGL_NO_DISPLAY)
-    {
-        if (!make_fallback_current(layer))
-        {
-            eglMakeCurrent(layer->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE,
-                           EGL_NO_CONTEXT);
-            if (!layer->has_error)
-            {
-                fail_fatal(
-                    layer,
-                    "fallback EGL surface is unavailable during bar teardown");
-            }
-        }
-
-        eglDestroySurface(layer->egl_display, bar->egl_surface);
-        bar->egl_surface = EGL_NO_SURFACE;
-    }
-
-    if (bar->egl_window != NULL)
-    {
-        wl_egl_window_destroy(bar->egl_window);
-        bar->egl_window = NULL;
-    }
-}
-
-static int create_bar_egl_surface(struct hypr_bar *bar)
-{
-    struct hypr_layer *layer = bar->layer;
-    if (bar->surface == NULL || bar->width <= 0 || bar->height <= 0)
-    {
-        return 0;
-    }
-
-    bar->egl_window =
-        wl_egl_window_create(bar->surface, bar->width, bar->height);
-    if (bar->egl_window == NULL)
-    {
-        fprintf(stderr,
-                "hypr_layer: output %llu: wl_egl_window_create failed\n",
-                (unsigned long long)bar->id);
-        return 0;
-    }
-
-    bar->egl_surface =
-        eglCreateWindowSurface(layer->egl_display, layer->egl_config,
-                               (EGLNativeWindowType)bar->egl_window, NULL);
-    if (bar->egl_surface == EGL_NO_SURFACE)
-    {
-        fail_bar_egl(bar, "eglCreateWindowSurface failed");
-        wl_egl_window_destroy(bar->egl_window);
-        bar->egl_window = NULL;
-        return 0;
-    }
-
-    return 1;
 }
 
 static void apply_input_regions(struct hypr_bar *bar, const int *rectangles,
@@ -546,12 +436,10 @@ static void layer_surface_configure(void *data,
     {
         bar->width = (int)width;
     }
-
     else if (bar->mode_width > 0)
     {
         bar->width = bar->mode_width;
     }
-
     else if (bar->width <= 0)
     {
         bar->width = 1920;
@@ -561,12 +449,10 @@ static void layer_surface_configure(void *data,
     {
         bar->height = (int)height;
     }
-
     else if (bar->mode_height > 0)
     {
         bar->height = bar->mode_height;
     }
-
     else if (bar->height <= 0)
     {
         bar->height = 1080;
@@ -582,24 +468,12 @@ static void layer_surface_configure(void *data,
         return;
     }
 
-    if (bar->egl_window != NULL)
-    {
-        wl_egl_window_resize(bar->egl_window, bar->width, bar->height, 0, 0);
-    }
-
-    else if (!create_bar_egl_surface(bar))
-    {
-        mark_bar_closed(bar);
-        return;
-    }
-
     bar->configured = 1;
     if (!bar->active)
     {
         bar->active = 1;
         bar->layer->topology_serial++;
     }
-
     else if (bar->width != previous_width || bar->height != previous_height)
     {
         bar->layer->topology_serial++;
@@ -632,39 +506,8 @@ screenshot_surface_configure(void *data,
         return;
     }
 
-    int dimensions_changed = bar->screenshot_width != (int)width ||
-                             bar->screenshot_height != (int)height;
     bar->screenshot_width = (int)width;
     bar->screenshot_height = (int)height;
-    if (bar->screenshot_egl_window == NULL)
-    {
-        bar->screenshot_egl_window =
-            wl_egl_window_create(bar->screenshot_surface, bar->screenshot_width,
-                                 bar->screenshot_height);
-        if (bar->screenshot_egl_window == NULL)
-        {
-            destroy_screenshot_surface(bar);
-            return;
-        }
-
-        bar->screenshot_egl_surface = eglCreateWindowSurface(
-            bar->layer->egl_display, bar->layer->egl_config,
-            (EGLNativeWindowType)bar->screenshot_egl_window, NULL);
-        if (bar->screenshot_egl_surface == EGL_NO_SURFACE)
-        {
-            fail_bar_egl(bar,
-                         "failed to create screenshot overlay EGL surface");
-            destroy_screenshot_surface(bar);
-            return;
-        }
-    }
-
-    else if (dimensions_changed)
-    {
-        wl_egl_window_resize(bar->screenshot_egl_window, bar->screenshot_width,
-                             bar->screenshot_height, 0, 0);
-    }
-
     bar->screenshot_configured = 1;
 }
 
@@ -685,9 +528,7 @@ static const struct zwlr_layer_surface_v1_listener screenshot_surface_listener =
 static void destroy_screenshot_surface(struct hypr_bar *bar)
 {
     if (bar == NULL || (bar->screenshot_surface == NULL &&
-                        bar->screenshot_layer_surface == NULL &&
-                        bar->screenshot_egl_window == NULL &&
-                        bar->screenshot_egl_surface == EGL_NO_SURFACE))
+                        bar->screenshot_layer_surface == NULL))
     {
         return;
     }
@@ -697,18 +538,7 @@ static void destroy_screenshot_surface(struct hypr_bar *bar)
         clear_bar_focus(bar);
     }
 
-    if (bar->screenshot_egl_surface != EGL_NO_SURFACE)
-    {
-        make_fallback_current(bar->layer);
-        eglDestroySurface(bar->layer->egl_display, bar->screenshot_egl_surface);
-        bar->screenshot_egl_surface = EGL_NO_SURFACE;
-    }
-
-    if (bar->screenshot_egl_window != NULL)
-    {
-        wl_egl_window_destroy(bar->screenshot_egl_window);
-        bar->screenshot_egl_window = NULL;
-    }
+    hns_target_destroy(&bar->screenshot_target);
 
     if (bar->screenshot_layer_surface != NULL)
     {
@@ -775,7 +605,7 @@ static void destroy_bar_surface(struct hypr_bar *bar)
 
     destroy_screenshot_surface(bar);
     clear_bar_focus(bar);
-    destroy_bar_egl_surface(bar);
+    hns_target_destroy(&bar->target);
     if (bar->layer_surface != NULL)
     {
         zwlr_layer_surface_v1_destroy(bar->layer_surface);
@@ -796,7 +626,7 @@ static void create_bar_surface(struct hypr_bar *bar)
 {
     struct hypr_layer *layer = bar->layer;
     if (bar->surface != NULL || bar->closed || layer->compositor == NULL ||
-        layer->layer_shell == NULL || layer->egl_context == EGL_NO_CONTEXT)
+        layer->layer_shell == NULL || layer->renderer == NULL)
     {
         return;
     }
@@ -876,7 +706,6 @@ static void destroy_output(struct hypr_bar *bar)
         {
             wl_output_release(bar->output);
         }
-
         else
         {
             wl_output_destroy(bar->output);
@@ -937,7 +766,6 @@ static void release_pointer(struct hypr_layer *layer)
     {
         wl_pointer_release(layer->pointer);
     }
-
     else
     {
         wl_pointer_destroy(layer->pointer);
@@ -963,7 +791,6 @@ static void release_keyboard(struct hypr_layer *layer)
     {
         wl_keyboard_release(layer->keyboard);
     }
-
     else
     {
         wl_keyboard_destroy(layer->keyboard);
@@ -1207,7 +1034,6 @@ static void release_seat(struct hypr_layer *layer)
     {
         wl_seat_release(layer->seat);
     }
-
     else
     {
         wl_seat_destroy(layer->seat);
@@ -1230,7 +1056,6 @@ static void registry_global(void *data, struct wl_registry *registry,
         layer->compositor = wl_registry_bind(
             registry, name, &wl_compositor_interface, bind_version);
     }
-
     else if (strcmp(interface, wl_seat_interface.name) == 0 &&
              layer->seat == NULL)
     {
@@ -1250,13 +1075,11 @@ static void registry_global(void *data, struct wl_registry *registry,
             fail_fatal(layer, "failed to initialize the Wayland seat");
             release_seat(layer);
         }
-
         else
         {
             ensure_data_control_device(layer);
         }
     }
-
     else if (strcmp(interface, wp_cursor_shape_manager_v1_interface.name) ==
                  0 &&
              layer->cursor_shape_manager == NULL)
@@ -1273,14 +1096,12 @@ static void registry_global(void *data, struct wl_registry *registry,
         layer->cursor_shape_manager_name = name;
         ensure_cursor_shape_device(layer);
     }
-
     else if (strcmp(interface, wl_shm_interface.name) == 0 &&
              layer->shm == NULL)
     {
         layer->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
         layer->shm_name = name;
     }
-
     else if (strcmp(interface, ext_foreign_toplevel_list_v1_interface.name) ==
                  0 &&
              layer->toplevel_list == NULL)
@@ -1294,7 +1115,6 @@ static void registry_global(void *data, struct wl_registry *registry,
             fail_fatal(layer,
                        "failed to initialize ext-foreign-toplevel-list-v1");
     }
-
     else if (strcmp(interface,
                     hyprland_toplevel_mapping_manager_v1_interface.name) == 0 &&
              layer->mapping_manager == NULL)
@@ -1306,7 +1126,6 @@ static void registry_global(void *data, struct wl_registry *registry,
             fail("failed to bind optional hyprland-toplevel-mapping-v1; exact "
                  "window addresses unavailable");
         }
-
         else
         {
             layer->mapping_manager_name = name;
@@ -1315,7 +1134,6 @@ static void registry_global(void *data, struct wl_registry *registry,
                 thumbnail_request_address(w);
         }
     }
-
     else if (strcmp(
                  interface,
                  ext_foreign_toplevel_image_capture_source_manager_v1_interface
@@ -1327,7 +1145,6 @@ static void registry_global(void *data, struct wl_registry *registry,
             &ext_foreign_toplevel_image_capture_source_manager_v1_interface, 1);
         layer->toplevel_capture_name = name;
     }
-
     else if (strcmp(
                  interface,
                  ext_output_image_capture_source_manager_v1_interface.name) ==
@@ -1338,7 +1155,6 @@ static void registry_global(void *data, struct wl_registry *registry,
             registry, name,
             &ext_output_image_capture_source_manager_v1_interface, 1);
     }
-
     else if (strcmp(interface,
                     ext_image_copy_capture_manager_v1_interface.name) == 0 &&
              layer->image_capture_manager == NULL)
@@ -1347,7 +1163,6 @@ static void registry_global(void *data, struct wl_registry *registry,
             registry, name, &ext_image_copy_capture_manager_v1_interface, 1);
         layer->image_capture_name = name;
     }
-
     else if (strcmp(interface, ext_data_control_manager_v1_interface.name) ==
                  0 &&
              layer->data_control_manager == NULL)
@@ -1356,7 +1171,6 @@ static void registry_global(void *data, struct wl_registry *registry,
             registry, name, &ext_data_control_manager_v1_interface, 1);
         ensure_data_control_device(layer);
     }
-
     else if (strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0 &&
              layer->layer_shell == NULL)
     {
@@ -1365,7 +1179,6 @@ static void registry_global(void *data, struct wl_registry *registry,
         layer->layer_shell = wl_registry_bind(
             registry, name, &zwlr_layer_shell_v1_interface, bind_version);
     }
-
     else if (strcmp(interface, wl_output_interface.name) == 0)
     {
         struct hypr_bar *bar = calloc(1, sizeof(struct hypr_bar));
@@ -1381,8 +1194,6 @@ static void registry_global(void *data, struct wl_registry *registry,
         bar->output_version = bind_version;
         bar->id = layer->next_bar_id++;
         bar->pending_key = -1;
-        bar->egl_surface = EGL_NO_SURFACE;
-        bar->screenshot_egl_surface = EGL_NO_SURFACE;
         snprintf(bar->fallback_output_name, sizeof(bar->fallback_output_name),
                  "wl-output-%u", name);
         bar->output = wl_registry_bind(registry, name, &wl_output_interface,
@@ -1801,7 +1612,6 @@ static void keyboard_key(void *data, struct wl_keyboard *keyboard,
                 monotonic_milliseconds() + layer->repeat_delay;
         }
     }
-
     else if (layer->repeat_active && layer->repeat_key == key)
     {
         layer->repeat_bar = NULL;
@@ -1864,7 +1674,6 @@ static void seat_capabilities(void *data, struct wl_seat *seat,
             fail_fatal(layer, "failed to initialize the Wayland pointer");
         }
     }
-
     else if (!has_pointer && layer->pointer != NULL)
     {
         release_pointer(layer);
@@ -1885,7 +1694,6 @@ static void seat_capabilities(void *data, struct wl_seat *seat,
             fail_fatal(layer, "failed to initialize the Wayland keyboard");
         }
     }
-
     else if (!has_keyboard && layer->keyboard != NULL)
     {
         release_keyboard(layer);
@@ -1903,91 +1711,6 @@ static const struct wl_seat_listener seat_listener = {
     .capabilities = seat_capabilities,
     .name = seat_name,
 };
-
-static int init_egl(struct hypr_layer *layer)
-{
-    PFNEGLGETPLATFORMDISPLAYEXTPROC get_platform_display =
-        (PFNEGLGETPLATFORMDISPLAYEXTPROC)eglGetProcAddress(
-            "eglGetPlatformDisplayEXT");
-    if (get_platform_display != NULL)
-    {
-        layer->egl_display = get_platform_display(EGL_PLATFORM_WAYLAND_EXT,
-                                                  layer->display, NULL);
-    }
-
-    else
-    {
-        layer->egl_display =
-            eglGetDisplay((EGLNativeDisplayType)layer->display);
-    }
-
-    if (layer->egl_display == EGL_NO_DISPLAY)
-    {
-        fail_egl_fatal(layer, "failed to get an EGL display for Wayland");
-        return 0;
-    }
-
-    if (!eglInitialize(layer->egl_display, NULL, NULL))
-    {
-        fail_egl_fatal(layer, "eglInitialize failed");
-        return 0;
-    }
-
-    if (!eglBindAPI(EGL_OPENGL_API))
-    {
-        fail_egl_fatal(layer, "eglBindAPI(EGL_OPENGL_API) failed");
-        return 0;
-    }
-
-    const EGLint config_attribs[] = {
-        EGL_SURFACE_TYPE,
-        EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
-        EGL_RENDERABLE_TYPE,
-        EGL_OPENGL_BIT,
-        EGL_RED_SIZE,
-        8,
-        EGL_GREEN_SIZE,
-        8,
-        EGL_BLUE_SIZE,
-        8,
-        EGL_ALPHA_SIZE,
-        8,
-        EGL_NONE,
-    };
-    EGLint config_count = 0;
-    if (!eglChooseConfig(layer->egl_display, config_attribs, &layer->egl_config,
-                         1, &config_count) ||
-        config_count == 0)
-    {
-        fail_egl_fatal(layer,
-                       "no RGBA OpenGL window/pbuffer EGL config is available");
-        return 0;
-    }
-
-    const EGLint context_attribs[] = {
-        EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 3, EGL_NONE,
-    };
-    layer->egl_context = eglCreateContext(layer->egl_display, layer->egl_config,
-                                          EGL_NO_CONTEXT, context_attribs);
-    if (layer->egl_context == EGL_NO_CONTEXT)
-    {
-        fail_egl_fatal(layer, "eglCreateContext failed");
-        return 0;
-    }
-
-    const EGLint pbuffer_attribs[] = {
-        EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE,
-    };
-    layer->fallback_surface = eglCreatePbufferSurface(
-        layer->egl_display, layer->egl_config, pbuffer_attribs);
-    if (layer->fallback_surface == EGL_NO_SURFACE)
-    {
-        fail_egl_fatal(layer, "eglCreatePbufferSurface failed");
-        return 0;
-    }
-
-    return make_fallback_current(layer);
-}
 
 hypr_layer *hypr_layer_create(int reserved_height)
 {
@@ -2007,9 +1730,6 @@ hypr_layer *hypr_layer_create(int reserved_height)
     layer->reserved_height = reserved_height;
     layer->next_bar_id = 1;
     layer->topology_serial = 1;
-    layer->egl_display = EGL_NO_DISPLAY;
-    layer->egl_context = EGL_NO_CONTEXT;
-    layer->fallback_surface = EGL_NO_SURFACE;
     layer->xkb_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     if (layer->xkb_context == NULL)
     {
@@ -2059,7 +1779,8 @@ hypr_layer *hypr_layer_create(int reserved_height)
         return NULL;
     }
 
-    if (!init_egl(layer))
+    layer->renderer = hns_renderer_create(layer->display);
+    if (!layer->renderer)
     {
         hypr_layer_destroy(layer);
         return NULL;
@@ -2484,7 +2205,6 @@ thumbnail_constraints_done(void *data,
                         "DMA-BUF fallback",
                         1);
     }
-
     else if (w->width == 0 || w->height == 0 || w->width > INT32_MAX / 4 ||
              w->height > (uint32_t)(INT32_MAX / ((uint64_t)w->width * 4)))
     {
@@ -2690,7 +2410,6 @@ static void thumbnail_failed(void *data,
         thumbnail_error(w, "capture frame stopped; toggle visibility to retry",
                         1);
     }
-
     else if (reason ==
              EXT_IMAGE_COPY_CAPTURE_FRAME_V1_FAILURE_REASON_BUFFER_CONSTRAINTS)
     {
@@ -2704,7 +2423,6 @@ static void thumbnail_failed(void *data,
          */
         w->retry_at = monotonic_milliseconds() + 250;
     }
-
     else
     {
         char error[256];
@@ -3471,6 +3189,7 @@ static int set_clipboard(hypr_layer *layer, const unsigned char *data,
         {
             ext_data_control_source_v1_destroy(clipboard->source);
         }
+
         free(clipboard->data);
         free(clipboard);
         return 0;
@@ -3578,11 +3297,6 @@ void hypr_layer_destroy(hypr_layer *layer)
         layer->capture_data = NULL;
     }
 
-    if (layer->egl_display != EGL_NO_DISPLAY)
-    {
-        make_fallback_current(layer);
-    }
-
     while (layer->bars != NULL)
     {
         struct hypr_bar *bar = layer->bars;
@@ -3590,22 +3304,7 @@ void hypr_layer_destroy(hypr_layer *layer)
         destroy_output(bar);
     }
 
-    if (layer->egl_display != EGL_NO_DISPLAY)
-    {
-        eglMakeCurrent(layer->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE,
-                       EGL_NO_CONTEXT);
-        if (layer->fallback_surface != EGL_NO_SURFACE)
-        {
-            eglDestroySurface(layer->egl_display, layer->fallback_surface);
-        }
-
-        if (layer->egl_context != EGL_NO_CONTEXT)
-        {
-            eglDestroyContext(layer->egl_display, layer->egl_context);
-        }
-
-        eglTerminate(layer->egl_display);
-    }
+    hns_renderer_destroy(layer->renderer);
 
     release_seat(layer);
     release_cursor_shape_manager(layer);
@@ -3728,7 +3427,6 @@ int hypr_layer_poll_events(hypr_layer *layer)
             return 0;
         }
     }
-
     else
     {
         wl_display_cancel_read(layer->display);
@@ -3751,7 +3449,6 @@ int hypr_layer_poll_events(hypr_layer *layer)
         {
             create_bar_surface(bar);
         }
-
         else if (bar->closed && bar->surface != NULL)
         {
             destroy_bar_surface(bar);
@@ -3871,76 +3568,35 @@ int hypr_layer_get_output_name(const hypr_layer *layer, uint64_t id,
     return required_length <= INT32_MAX ? (int)required_length : INT32_MAX;
 }
 
-int hypr_layer_make_current(hypr_layer *layer, uint64_t id)
+void *hypr_layer_renderer(hypr_layer *layer)
 {
-    if (layer == NULL)
-    {
-        return 0;
-    }
-
-    if (id == 0)
-    {
-        return make_fallback_current(layer);
-    }
-
-    struct hypr_bar *bar = find_bar(layer, id);
-    if (bar == NULL || bar->egl_surface == EGL_NO_SURFACE)
-    {
-        return 0;
-    }
-
-    if (!eglMakeCurrent(layer->egl_display, bar->egl_surface, bar->egl_surface,
-                        layer->egl_context))
-    {
-        fail_bar_egl(bar, "eglMakeCurrent failed");
-        mark_bar_closed(bar);
-        make_fallback_current(layer);
-        return 0;
-    }
-
-    return 1;
+    return layer->renderer;
 }
 
-int hypr_layer_swap_buffers(hypr_layer *layer, uint64_t id)
+int hypr_layer_select_output(hypr_layer *layer, uint64_t id)
 {
     struct hypr_bar *bar = find_bar(layer, id);
-    if (bar == NULL || bar->egl_surface == EGL_NO_SURFACE)
+    if (!bar || !bar->configured)
     {
         return 0;
     }
 
-    /* The managed loop owns frame pacing. Vsynced swaps can wait indefinitely
-     * for frame callbacks when fullscreen content occludes the bar, preventing
-     * that loop from processing the overview request that would raise it. */
-    if (!eglSwapInterval(layer->egl_display, 0))
+    enum hns_acquire_result result = hns_select(
+        layer->renderer, &bar->target, bar->surface, bar->width, bar->height);
+    if (result == HNS_ACQUIRE_FAILED)
     {
-        fail_bar_egl(bar, "failed to disable compositor swap throttling");
-        mark_bar_closed(bar);
-        return 0;
+        fail_fatal(layer, "Vulkan output acquisition failed");
     }
 
-    if (!eglSwapBuffers(layer->egl_display, bar->egl_surface))
-    {
-        EGLint error = eglGetError();
-        fprintf(stderr,
-                "hypr_layer: output %llu: eglSwapBuffers failed (EGL error "
-                "0x%04x)\n",
-                (unsigned long long)id, error);
-        if (error == EGL_BAD_SURFACE)
-        {
-            destroy_bar_egl_surface(bar);
-            if (create_bar_egl_surface(bar) &&
-                eglMakeCurrent(layer->egl_display, bar->egl_surface,
-                               bar->egl_surface, layer->egl_context) &&
-                eglSwapInterval(layer->egl_display, 0) &&
-                eglSwapBuffers(layer->egl_display, bar->egl_surface))
-            {
-                wl_display_flush(layer->display);
-                return 1;
-            }
-        }
+    return result == HNS_ACQUIRED;
+}
 
-        mark_bar_closed(bar);
+int hypr_layer_present(hypr_layer *layer, uint64_t id)
+{
+    struct hypr_bar *bar = find_bar(layer, id);
+    if (!bar || !hns_present(bar->target))
+    {
+        fail_fatal(layer, "Vulkan presentation failed");
         return 0;
     }
 
@@ -4000,7 +3656,6 @@ int hypr_layer_set_screenshot_overlay(hypr_layer *layer, uint64_t id)
         {
             succeeded = create_screenshot_surface(bar);
         }
-
         else
         {
             destroy_screenshot_surface(bar);
@@ -4016,39 +3671,21 @@ int hypr_layer_set_screenshot_overlay(hypr_layer *layer, uint64_t id)
     return succeeded;
 }
 
-int hypr_layer_make_screenshot_current(hypr_layer *layer, uint64_t id)
+int hypr_layer_select_screenshot(hypr_layer *layer, uint64_t id)
 {
     struct hypr_bar *bar = find_bar(layer, id);
-    if (bar == NULL || !bar->screenshot_configured ||
-        bar->screenshot_egl_surface == EGL_NO_SURFACE)
-    {
-        return 0;
-    }
-
-    if (!eglMakeCurrent(layer->egl_display, bar->screenshot_egl_surface,
-                        bar->screenshot_egl_surface, layer->egl_context))
-    {
-        fail_bar_egl(bar, "eglMakeCurrent failed for screenshot overlay");
-        destroy_screenshot_surface(bar);
-        return 0;
-    }
-
-    return 1;
+    return bar && bar->screenshot_configured &&
+           hns_select(layer->renderer, &bar->screenshot_target,
+                      bar->screenshot_surface, bar->screenshot_width,
+                      bar->screenshot_height) == HNS_ACQUIRED;
 }
 
-int hypr_layer_swap_screenshot_buffers(hypr_layer *layer, uint64_t id)
+int hypr_layer_present_screenshot(hypr_layer *layer, uint64_t id)
 {
     struct hypr_bar *bar = find_bar(layer, id);
-    if (bar == NULL || !bar->screenshot_configured ||
-        bar->screenshot_egl_surface == EGL_NO_SURFACE)
+    if (!bar || !hns_present(bar->screenshot_target))
     {
-        return 0;
-    }
-
-    if (!eglSwapBuffers(layer->egl_display, bar->screenshot_egl_surface))
-    {
-        fail_bar_egl(bar, "eglSwapBuffers failed for screenshot overlay");
-        destroy_screenshot_surface(bar);
+        fail_fatal(layer, "Vulkan screenshot presentation failed");
         return 0;
     }
 
@@ -4259,9 +3896,4 @@ int hypr_layer_take_text(hypr_layer *layer, uint64_t id, char *buffer,
     bar->pending_text_length = 0;
     explicit_bzero(bar->pending_text, sizeof(bar->pending_text));
     return length;
-}
-
-void *hypr_layer_get_proc_address(const char *name)
-{
-    return name != NULL ? (void *)eglGetProcAddress(name) : NULL;
 }

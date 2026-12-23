@@ -23,7 +23,7 @@ RDEPEND="
 	media-libs/fontconfig:1.0
 	media-libs/freetype:2
 	media-libs/libpng
-	media-libs/mesa[egl(+)]
+	media-libs/vulkan-loader
 	net-misc/socat
 	sys-apps/dbus
 	sys-apps/util-linux

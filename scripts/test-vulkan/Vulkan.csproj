@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../HyprNetShell.csproj" />
+    <None Include="../../Native/build/libhypr_layer.so" Link="libhypr_layer.so" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

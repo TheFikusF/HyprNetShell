@@ -22,7 +22,7 @@ internal enum PerformancePhase
     DrawDialog,
     SetInputRegions,
     EndRender,
-    SwapBuffers,
+    Present,
     PaceFrame,
 }
 
@@ -66,7 +66,7 @@ internal sealed partial class PerformanceProfiler : IDisposable
             "layouts_per_frame,box_draws_per_frame,width_measures_per_frame,height_measures_per_frame," +
             "child_arrays_per_frame,child_array_elements_per_frame," +
             "colored_requests_per_frame,colored_vertices_per_frame,text_draws_per_frame,texture_draws_per_frame," +
-            "colored_flushes_per_frame,gl_draw_calls_per_frame,buffer_uploads_per_frame,buffer_upload_bytes_per_frame," +
+            "colored_flushes_per_frame,draw_calls_per_frame,buffer_uploads_per_frame,buffer_upload_bytes_per_frame," +
             "rounded_rects_per_frame,rounded_borders_per_frame,shadows_per_frame");
     }
 
@@ -274,7 +274,7 @@ internal sealed partial class PerformanceProfiler : IDisposable
             $"{_rendererMetrics.TextDraws / (double)frameDivisor:F3}," +
             $"{_rendererMetrics.TextureDraws / (double)frameDivisor:F3}," +
             $"{_rendererMetrics.ColoredFlushes / (double)frameDivisor:F3}," +
-            $"{_rendererMetrics.GlDrawCalls / (double)frameDivisor:F3}," +
+            $"{_rendererMetrics.DrawCalls / (double)frameDivisor:F3}," +
             $"{_rendererMetrics.BufferUploads / (double)frameDivisor:F3}," +
             $"{_rendererMetrics.BufferUploadBytes / (double)frameDivisor:F3}," +
             $"{_rendererMetrics.RoundedRects / (double)frameDivisor:F3}," +

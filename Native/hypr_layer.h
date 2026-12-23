@@ -24,8 +24,8 @@ extern "C"
     int hypr_layer_get_output_name(const hypr_layer *layer, uint64_t id,
                                    char *buffer, int buffer_size);
 
-    int hypr_layer_make_current(hypr_layer *layer, uint64_t id);
-    int hypr_layer_swap_buffers(hypr_layer *layer, uint64_t id);
+    int hypr_layer_select_output(hypr_layer *layer, uint64_t id);
+    int hypr_layer_present(hypr_layer *layer, uint64_t id);
     int hypr_layer_set_input_regions(hypr_layer *layer, uint64_t id,
                                      const int *rectangles,
                                      int rectangle_count);
@@ -35,8 +35,8 @@ extern "C"
      * Screenshot surfaces and exclusive zones are unchanged. */
     int hypr_layer_set_overview_overlay(hypr_layer *layer, uint64_t id);
     int hypr_layer_set_screenshot_overlay(hypr_layer *layer, uint64_t id);
-    int hypr_layer_make_screenshot_current(hypr_layer *layer, uint64_t id);
-    int hypr_layer_swap_screenshot_buffers(hypr_layer *layer, uint64_t id);
+    int hypr_layer_select_screenshot(hypr_layer *layer, uint64_t id);
+    int hypr_layer_present_screenshot(hypr_layer *layer, uint64_t id);
     int hypr_layer_capture_output(hypr_layer *layer, uint64_t id);
     int hypr_layer_get_capture_width(const hypr_layer *layer);
     int hypr_layer_get_capture_height(const hypr_layer *layer);
@@ -126,7 +126,7 @@ extern "C"
     int hypr_layer_take_text(hypr_layer *layer, uint64_t id, char *buffer,
                              int buffer_size);
 
-    void *hypr_layer_get_proc_address(const char *name);
+    void *hypr_layer_renderer(hypr_layer *layer);
 
 #ifdef __cplusplus
 }

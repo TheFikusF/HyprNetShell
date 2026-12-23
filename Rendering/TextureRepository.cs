@@ -4,7 +4,6 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Runtime;
 using System.Security.Cryptography;
-using Silk.NET.OpenGL;
 using Svg.Skia;
 
 namespace HyprNetShell.Rendering;
@@ -35,7 +34,7 @@ public sealed unsafe class TextureRepository : IDisposable
     private static readonly ConcurrentExclusiveSchedulerPair PathImageDecodeScheduler =
         new(TaskScheduler.Default, maxConcurrencyLevel: 2);
 
-    private readonly GL _gl;
+    private readonly VulkanRenderer _gpu;
     private readonly Dictionary<PathTextureKey, PathTexture> _pathTextures = [];
     private readonly Dictionary<PathTextureKey, PendingPathTexture> _pendingPathTextures = [];
     private readonly Dictionary<RawTextureKey, Texture> _rawTextures = [];
@@ -50,9 +49,9 @@ public sealed unsafe class TextureRepository : IDisposable
     private long _lastPathTextureCleanupTimestamp = Stopwatch.GetTimestamp();
     private bool _disposed;
 
-    public TextureRepository(GL gl)
+    internal TextureRepository(VulkanRenderer gpu)
     {
-        _gl = gl;
+        _gpu = gpu;
     }
 
     public Texture? GetTexture(
@@ -88,7 +87,7 @@ public sealed unsafe class TextureRepository : IDisposable
 
             if (cached.Texture.Id != 0)
             {
-                _gl.DeleteTexture(cached.Texture.Id);
+                _gpu.DeleteTexture(cached.Texture.Id);
                 _pathTextures.Remove(key);
             }
 
@@ -109,7 +108,6 @@ public sealed unsafe class TextureRepository : IDisposable
             _pathTextures[key] = new PathTexture(texture, modified, Stopwatch.GetTimestamp());
             return texture;
         }
-
         catch (Exception exception)
         {
             Console.Error.WriteLine($"[Rendering] Failed to load texture: {exception}");
@@ -171,7 +169,7 @@ public sealed unsafe class TextureRepository : IDisposable
 
         while (_pathTextureKeysBuffer.TryDequeue(out var key) && _pathTextures.Remove(key, out var texture))
         {
-            _gl.DeleteTexture(texture.Texture.Id);
+            _gpu.DeleteTexture(texture.Texture.Id);
             removedResources = true;
         }
 
@@ -254,23 +252,9 @@ public sealed unsafe class TextureRepository : IDisposable
 
         if (live.Revision != image.Revision || live.Width != image.Width || live.Height != image.Height)
         {
-            _gl.BindTexture(TextureTarget.Texture2D, live.Texture.Id);
-            fixed (byte* data = image.RgbaPixels.Span)
-            {
-                if (live.Width != image.Width || live.Height != image.Height)
-                {
-                    _gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.Rgba,
-                        (uint)image.Width, (uint)image.Height, 0,
-                        PixelFormat.Rgba, PixelType.UnsignedByte, data);
-                }
-
-                else
-                {
-                    _gl.TexSubImage2D(TextureTarget.Texture2D, 0, 0, 0,
-                        (uint)image.Width, (uint)image.Height,
-                        PixelFormat.Rgba, PixelType.UnsignedByte, data);
-                }
-            }
+            var replacement = UploadTexture(image.RgbaPixels.Span, image.Width, image.Height);
+            _gpu.DeleteTexture(live.Texture.Id);
+            live = live with { Texture = replacement };
         }
 
         _liveTextures[key] = new LiveTexture(live.Texture, image.Width, image.Height, image.Revision, true);
@@ -295,10 +279,9 @@ public sealed unsafe class TextureRepository : IDisposable
                     UsedThisFrame = false
                 };
             }
-
             else
             {
-                _gl.DeleteTexture(texture.Texture.Id);
+                _gpu.DeleteTexture(texture.Texture.Id);
                 _liveTextures.Remove(key);
             }
         }
@@ -322,7 +305,6 @@ public sealed unsafe class TextureRepository : IDisposable
             _encodedImageTextures[image] = texture;
             return texture;
         }
-
         catch (Exception exception)
         {
             Console.Error.WriteLine($"[Rendering] Failed to decode encoded image: {exception}");
@@ -346,7 +328,6 @@ public sealed unsafe class TextureRepository : IDisposable
             _assetTextures[asset] = texture;
             return texture;
         }
-
         catch (Exception exception)
         {
             Console.Error.WriteLine($"[Rendering] Failed to load texture: {exception}");
@@ -377,12 +358,10 @@ public sealed unsafe class TextureRepository : IDisposable
                 {
                     return pending.Decode.GetAwaiter().GetResult();
                 }
-
                 catch (OperationCanceledException)
                 {
                     return null;
                 }
-
                 catch (Exception exception)
                 {
                     Console.Error.WriteLine($"[Rendering] Failed to complete image decode '{path}': {exception}");
@@ -419,27 +398,7 @@ public sealed unsafe class TextureRepository : IDisposable
 
     private Texture UploadTexture(ReadOnlySpan<byte> rgbaPixels, int width, int height)
     {
-        var id = _gl.GenTexture();
-        _gl.BindTexture(TextureTarget.Texture2D, id);
-        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)GLEnum.Linear);
-        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)GLEnum.Linear);
-        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)GLEnum.ClampToEdge);
-        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)GLEnum.ClampToEdge);
-        fixed (byte* data = rgbaPixels)
-        {
-            _gl.TexImage2D(
-                TextureTarget.Texture2D,
-                0,
-                InternalFormat.Rgba,
-                (uint)width,
-                (uint)height,
-                0,
-                PixelFormat.Rgba,
-                PixelType.UnsignedByte,
-                data);
-        }
-
-        return new Texture(id);
+        return new Texture(_gpu.Upload(rgbaPixels, width, height));
     }
 
     private static void ValidateRawTexture(ReadOnlySpan<byte> rgbaPixels, int width, int height)
@@ -482,7 +441,6 @@ public sealed unsafe class TextureRepository : IDisposable
                     ?? throw new InvalidDataException("SVG has no drawable content.");
                 raster = ImageDecoding.Rasterize(picture);
             }
-
             else
             {
                 using var stream = File.OpenRead(path);
@@ -491,7 +449,6 @@ public sealed unsafe class TextureRepository : IDisposable
 
             return new DecodedImage(raster.Width, raster.Height, raster.Pixels.ToArray());
         }
-
         catch (Exception exception)
         {
             Console.Error.WriteLine($"[Rendering] Failed to decode image '{path}': {exception}");
@@ -508,27 +465,27 @@ public sealed unsafe class TextureRepository : IDisposable
 
         foreach (var texture in _pathTextures.Values)
         {
-            _gl.DeleteTexture(texture.Texture.Id);
+            _gpu.DeleteTexture(texture.Texture.Id);
         }
 
         foreach (var texture in _rawTextures.Values)
         {
-            _gl.DeleteTexture(texture.Id);
+            _gpu.DeleteTexture(texture.Id);
         }
 
         foreach (var texture in _imageTextures.Values)
         {
-            _gl.DeleteTexture(texture.Id);
+            _gpu.DeleteTexture(texture.Id);
         }
 
         foreach (var texture in _liveTextures.Values)
         {
-            _gl.DeleteTexture(texture.Texture.Id);
+            _gpu.DeleteTexture(texture.Texture.Id);
         }
 
         foreach (var texture in _encodedImageTextures.Values)
         {
-            _gl.DeleteTexture(texture.Id);
+            _gpu.DeleteTexture(texture.Id);
         }
 
         _pathTextures.Clear();
@@ -547,5 +504,4 @@ public sealed unsafe class TextureRepository : IDisposable
         _assetTextures.Clear();
         _disposed = true;
     }
-
 }
