@@ -172,12 +172,7 @@ internal sealed class CalendarSourcesConfigurationTab(
                             ThemeManager.Current.Text.MutedColor),
                     ],
                 },
-                new SwitchNode(source.Enabled, animation)
-                {
-                    OffTrackColor = ThemeManager.Current.Text.MutedColor,
-                    OnTrackColor = ThemeManager.Current.Active,
-                    KnobColor = ThemeManager.Current.Text,
-                },
+                SettingsFields.Switch(source.Enabled, animation),
             ],
         };
     }

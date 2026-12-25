@@ -39,6 +39,18 @@ internal static class PortalIntrospection
               <arg name="value" type="v" direction="in"/>
             </method>
           </interface>
+          <interface name="org.freedesktop.impl.portal.Inhibit">
+            <method name="Inhibit">{{COMMON_INPUTS}}<arg name="flags" type="u" direction="in"/>{{OPTIONS}}</method>
+            <method name="CreateMonitor">
+              <arg name="handle" type="o" direction="in"/>
+              <arg name="session_handle" type="o" direction="in"/>
+              <arg name="app_id" type="s" direction="in"/>
+              <arg name="window" type="s" direction="in"/>
+              {{RESPONSE}}
+            </method>
+            <method name="QueryEndResponse"><arg name="session_handle" type="o" direction="in"/></method>
+            <signal name="StateChanged"><arg type="o" name="session_handle"/><arg type="a{sv}" name="state"/></signal>
+          </interface>
           <interface name="org.freedesktop.impl.portal.Screenshot">
             <method name="Screenshot">{{COMMON_INPUTS}}{{OPTIONS}}{{RESPONSE}}{{RESULTS}}</method>
             <method name="PickColor">{{COMMON_INPUTS}}{{OPTIONS}}{{RESPONSE}}{{RESULTS}}</method>
@@ -68,6 +80,17 @@ internal static class PortalIntrospection
               <arg name="uri" type="s" direction="in"/>
               {{OPTIONS}}{{RESPONSE}}
             </method>
+          </interface>
+        </node>
+        """;
+
+    internal const string SESSION = $$"""
+        <node>
+          {{INTROSPECTABLE}}
+          <interface name="org.freedesktop.impl.portal.Session">
+            <method name="Close"/>
+            <signal name="Closed"/>
+            <property name="version" type="u" access="read"/>
           </interface>
         </node>
         """;

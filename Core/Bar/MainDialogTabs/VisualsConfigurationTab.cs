@@ -174,13 +174,13 @@ internal sealed class VisualsConfigurationTab : IMainDialogTab
         OptionalChildren =
         [
             MainDialogTabUi.BuildSectionHeader("Fancy UI", "Saved automatically", BuildFancyFace()),
-            BuildToggle("Crystal overview", _configuration.Snapshot.Visuals?.CrystalOverview != false,
+            SettingsFields.Toggle("Crystal overview", _configuration.Snapshot.Visuals?.CrystalOverview != false,
                 _overviewSwitchAnimation, ToggleOverview),
-            BuildToggle("Fancy battery", _configuration.Snapshot.Visuals?.FancyBattery != false,
+            SettingsFields.Toggle("Fancy battery", _configuration.Snapshot.Visuals?.FancyBattery != false,
                 _fancyBatteryAnimation, () => UpdateVisuals(visuals => visuals.FancyBattery = !visuals.FancyBattery)),
-            BuildToggle("Fancy clock", _configuration.Snapshot.Visuals?.FancyClock != false,
+            SettingsFields.Toggle("Fancy clock", _configuration.Snapshot.Visuals?.FancyClock != false,
                 _fancyClockAnimation, () => UpdateVisuals(visuals => visuals.FancyClock = !visuals.FancyClock)),
-            BuildToggle("Fancy music", _configuration.Snapshot.Visuals?.FancyMusic != false,
+            SettingsFields.Toggle("Fancy music", _configuration.Snapshot.Visuals?.FancyMusic != false,
                 _fancyMusicAnimation, () => UpdateVisuals(visuals => visuals.FancyMusic = !visuals.FancyMusic)),
 
             MainDialogTabUi.BuildSectionHeader("Corners and borders",
@@ -190,8 +190,9 @@ internal sealed class VisualsConfigurationTab : IMainDialogTab
                 Style = new Style { Spacing = 12 },
                 Children = [_radius.Draw(), _borderWidth.Draw()],
             },
-            BuildToggle("Black screen corners", _services.ScreenCornersEnabled, _screenCornersAnimation,
-                () => UpdateVisuals(visuals => visuals.ScreenCornersEnabled = !visuals.ScreenCornersEnabled)),
+            SettingsFields.Toggle("Black screen corners", _services.ScreenCornersEnabled, _screenCornersAnimation,
+                () => UpdateVisuals(visuals => visuals.ScreenCornersEnabled = !visuals.ScreenCornersEnabled),
+                enabled: _services.CornerRadius != 0),
 
             MainDialogTabUi.BuildSectionHeader("Power menu profile", "Enter to save · leave blank to reset"),
             _picturePath.Build(),
@@ -215,27 +216,6 @@ internal sealed class VisualsConfigurationTab : IMainDialogTab
         };
         return new ImageNode(icon, 22, 22, color);
     }
-
-    private static BoxNode BuildToggle(string label, bool enabled, Ref<float> animation, Action toggle) => new() {
-        HorizontalAlignment = ItemsAlignment.Spread,
-        VerticalAlignment = ItemsAlignment.Center,
-        OnClick = toggle,
-        Style = ModulesCommon.ModuleStyle(ThemeManager.Current.Panel) with {
-            Padding = TextInputCoordinator.FIELD_PADDING,
-            BorderRadius = 8,
-            BorderWidth = 0,
-        },
-        Children =
-        [
-            new TextNode(label, 16),
-            new SwitchNode(enabled, animation) {
-                OffTrackColor = ThemeManager.Current.Text.MutedColor,
-                OnTrackColor = ThemeManager.Current.Active,
-                KnobColor = ThemeManager.Current.Text,
-            },
-        ],
-    };
-
 
     private bool SavePicture(string value)
     {

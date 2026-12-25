@@ -18,6 +18,8 @@ internal sealed class PowerModule(
     TrayModule tray,
     IHyprctl hyprctl,
     Action requestLockScreen,
+    Action requestScreensaver,
+    Func<bool> isLogoutInhibited,
     Func<int> getEdgeWidgetHeight,
     Func<float> getCornerRadius,
     PopupCoordinator popupCoordinator) : IDrawableModule
@@ -31,6 +33,7 @@ internal sealed class PowerModule(
     private readonly Ref<bool> _settingsHovered = new();
     private readonly Ref<bool> _helpHovered = new();
     private readonly Ref<bool> _lockHovered = new();
+    private readonly Ref<bool> _screensaverHovered = new();
     private readonly Ref<bool> _logoutHovered = new();
     private readonly Ref<bool> _powerOffHovered = new();
     private readonly Ref<bool> _rebootHovered = new();
@@ -67,15 +70,18 @@ internal sealed class PowerModule(
         Children =
         [
             BuildProfileHeader(),
+
             ModulesCommon.BuildDivider(ThemeManager.Current.Border, height: 12),
             BuildAction("Settings", Icons.Settings, Color.FromRgb(95, 120, 190), _settingsHovered, OpenSettings),
             BuildAction("Keyboard shortcuts", Icons.Keyboard, Color.FromRgb(75, 145, 145), _helpHovered, OpenHelp),
+
+            ModulesCommon.BuildDivider(ThemeManager.Current.Border, height: 12),
+            BuildAction("Start screensaver", Icons.Monitor, Color.FromRgb(92, 161, 130), _screensaverHovered, StartScreensaver),
             BuildAction("Lock screen", Icons.Lock, Color.FromRgb(70, 125, 210), _lockHovered, LockScreen),
-            BuildAction("Log out", Icons.LogOut, Color.FromRgb(185, 95, 195), _logoutHovered, Logout),
-            BuildAction("Power off", Icons.PowerOff, Color.FromRgb(210, 55, 55), _powerOffHovered,
-                () => RunSystemctl("poweroff")),
-            BuildAction("Reboot", Icons.Reboot, Color.FromRgb(230, 145, 45), _rebootHovered,
-                () => RunSystemctl("reboot")),
+            BuildAction(isLogoutInhibited() ? "Logout inhibited" : "Log out", Icons.LogOut,
+                Color.FromRgb(185, 95, 195), _logoutHovered, Logout),
+            BuildAction("Power off", Icons.PowerOff, Color.FromRgb(210, 55, 55), _powerOffHovered, () => RunSystemctl("poweroff")),
+            BuildAction("Reboot", Icons.Reboot, Color.FromRgb(230, 145, 45), _rebootHovered, () => RunSystemctl("reboot")),
         ],
     };
 
@@ -129,11 +135,7 @@ internal sealed class PowerModule(
                 BorderRadius = 8,
                 Spacing = 10,
             },
-            Children =
-            [
-                new ImageNode(icon, 20, 20, ThemeManager.Current.Text),
-                new TextNode(label, 14),
-            ],
+            Children = [new ImageNode(icon, 20, 20, ThemeManager.Current.Text), label]
         };
     }
 
@@ -149,6 +151,12 @@ internal sealed class PowerModule(
         dialogs.Open<ShortcutHelpDialog>();
     }
 
+    private void StartScreensaver()
+    {
+        _node.ClosePopup();
+        requestScreensaver();
+    }
+
     private void LockScreen()
     {
         _node.ClosePopup();
@@ -157,6 +165,11 @@ internal sealed class PowerModule(
 
     private void Logout()
     {
+        if (isLogoutInhibited())
+        {
+            return;
+        }
+
         _node.ClosePopup();
         _ = hyprctl.ExitSessionAsync();
     }

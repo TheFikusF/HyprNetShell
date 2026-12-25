@@ -71,6 +71,9 @@ public sealed class StatusBarServices : IDisposable
 
     private BluetoothSnapshot? _lastBluetoothSnapshot;
     private int _lockScreenRequested;
+    private bool _screensaverRequested;
+    private long _idleInhibitedUntil;
+    private long _logoutInhibitedUntil;
     private long _lastSecretCopyNoticeTimestamp = -1000;
     private bool _disposed;
 
@@ -122,6 +125,9 @@ public sealed class StatusBarServices : IDisposable
     public int? CornerRadius => Hyprland.CornerRadius;
     internal int? HyprlandBorderWidth => Hyprland.BorderWidth;
     internal bool ScreenCornersEnabled => AppConfigurationStore.Shared.Snapshot.Visuals?.ScreenCornersEnabled != false;
+    public uint ScreensaverTimeoutMs => AppConfigurationStore.Shared.Snapshot.ScreensaverEnabled &&
+        Environment.TickCount64 >= Volatile.Read(ref _idleInhibitedUntil)
+        ? (uint)AppConfigurationStore.Shared.Snapshot.ScreensaverMinutes * 60000u : 0;
 
 
     public StatusBarServices(IWindowThumbnailBackend? windowThumbnailBackend = null,
@@ -226,6 +232,25 @@ public sealed class StatusBarServices : IDisposable
         }
     }
 
+
+    public void RefreshInhibitors(uint flags)
+    {
+        // Expire the backend's lease if it exits before sending the final release.
+        var expires = Environment.TickCount64 + 6000;
+        Volatile.Write(ref _idleInhibitedUntil, (flags & 8) != 0 ? expires : 0);
+        Volatile.Write(ref _logoutInhibitedUntil, (flags & 1) != 0 ? expires : 0);
+    }
+
+    internal bool IsLogoutInhibited() => Environment.TickCount64 < Volatile.Read(ref _logoutInhibitedUntil);
+
+    internal void RequestScreensaver() => _screensaverRequested = true;
+
+    public bool TakeScreensaverRequest()
+    {
+        var requested = _screensaverRequested;
+        _screensaverRequested = false;
+        return requested;
+    }
 
     internal void RequestLockScreen() => Interlocked.Exchange(ref _lockScreenRequested, 1);
 

@@ -267,10 +267,11 @@ internal sealed class DisplayControlsModuleService : IBarDataService, IDisposabl
         var subsystem = Path.GetFileName(Path.GetDirectoryName(backlight.DevicePath));
         var result = await CommandRunner.TryReadAsync(
             "busctl",
-            $"call org.freedesktop.login1 /org/freedesktop/login1/session/self " +
+            "call org.freedesktop.login1 /org/freedesktop/login1/session/auto " +
             $"org.freedesktop.login1.Session SetBrightness ssu {subsystem} {backlight.Name} {value}",
             TimeSpan.FromSeconds(1),
-            CancellationToken.None);
+            CancellationToken.None,
+            error => AppLogger.Warning("Display", $"Logind could not set brightness for {backlight.Name}, trying sysfs. {error}"));
         if (result is not null)
         {
             PublishBacklightValue(backlight);

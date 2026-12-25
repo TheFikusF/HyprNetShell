@@ -30,6 +30,7 @@ internal sealed class SettingsDialog : IDialogWindow, IDisposable
         [
             new ConfigurationTab(services.Wallpapers, services.History, _textInputs, services.FileChooser),
             new VisualsConfigurationTab(_textInputs, services.FileChooser, services),
+            new ScreensaverTab(),
             new DefaultApplicationsTab(services.AppChooser),
             ..(services.OnlineAccounts.HasConfiguredProviders
                 ? new[] { new OnlineAccountsConfigurationTab(services.OnlineAccounts) }

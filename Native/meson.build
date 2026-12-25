@@ -70,6 +70,7 @@ session_lock_code = custom_target(
 
 capture_protocols = []
 foreach protocol_definition : [
+    ['ext-idle-notify-v1', files(wayland_protocols_dir / 'staging/ext-idle-notify/ext-idle-notify-v1.xml')],
     [
         'cursor-shape-v1',
         files(wayland_protocols_dir / 'staging/cursor-shape/cursor-shape-v1.xml'),

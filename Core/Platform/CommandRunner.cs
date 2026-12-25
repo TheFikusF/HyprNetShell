@@ -30,7 +30,8 @@ internal static class CommandRunner
         string fileName,
         string arguments,
         TimeSpan timeout,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<string>? reportFailure = null)
     {
         Process? process = null;
         try
@@ -49,16 +50,32 @@ internal static class CommandRunner
 
             if (process is null)
             {
+                reportFailure?.Invoke($"Could not start {fileName}");
                 return null;
             }
 
             var outputTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+            var errorTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
             await process.WaitForExitAsync(timeoutCts.Token);
-            return process.ExitCode == 0 ? await outputTask : null;
+            var error = await errorTask;
+            if (process.ExitCode != 0)
+            {
+                reportFailure?.Invoke($"{fileName} exited with code {process.ExitCode}. {error.Trim()}");
+                return null;
+            }
+
+            return await outputTask;
         }
-        catch
+        catch (Exception exception)
         {
             TryKill(process);
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                reportFailure?.Invoke(exception is OperationCanceledException
+                    ? $"{fileName} timed out after {timeout}"
+                    : $"{fileName} failed. {exception.Message}");
+            }
+
             return null;
         }
         finally

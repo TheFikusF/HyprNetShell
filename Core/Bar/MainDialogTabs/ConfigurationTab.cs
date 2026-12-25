@@ -1,4 +1,3 @@
-using HyprNetShell.GUI;
 using HyprNetShell.Core.Assets;
 using HyprNetShell.Core.Bar.Common;
 using HyprNetShell.Core.Bar.Dialogs.Portals;
@@ -47,8 +46,11 @@ internal sealed class ConfigurationTab(
         Children =
         [
             MainDialogTabUi.BuildSectionHeader("Wallpaper settings", "Saved automatically"),
-            BuildSlideshowToggle(),
-            BuildDurationControl(),
+            SettingsFields.Toggle("Wallpaper slideshow", wallpapers.SlideshowEnabled, _slideshowSwitchAnimation,
+                () => wallpapers.SetSlideshowEnabled(!wallpapers.SlideshowEnabled)),
+            SettingsFields.Stepper("Slideshow duration", "Time between wallpaper changes",
+                $"{wallpapers.DurationMinutes} min", _durationButtons, WallpaperModuleService.MINIMUM_DURATION_MINUTES,
+                WallpaperModuleService.MAXIMUM_DURATION_MINUTES, wallpapers.SlideshowEnabled),
             _wallpaperDirectoryInput.Build(),
             MainDialogTabUi.BuildSectionHeader("History settings", "Saved automatically"),
             BuildHistoryControl("Notification history", "Maximum saved notifications",
@@ -58,60 +60,6 @@ internal sealed class ConfigurationTab(
         ],
     };
 
-    private static Style FieldStyle() => ModulesCommon.ModuleStyle(ThemeManager.Current.Panel) with {
-        Padding = TextInputCoordinator.FIELD_PADDING,
-        BorderRadius = 8,
-        BorderWidth = 0,
-    };
-
-    private BoxNode BuildSlideshowToggle()
-    {
-        var enabled = wallpapers.SlideshowEnabled;
-        return new BoxNode {
-            HorizontalAlignment = ItemsAlignment.Spread,
-            VerticalAlignment = ItemsAlignment.Center,
-            OnClick = () => wallpapers.SetSlideshowEnabled(!enabled),
-            Style = FieldStyle(),
-            Children =
-            [
-                new TextNode("Wallpaper slideshow", 16),
-                new SwitchNode(enabled, _slideshowSwitchAnimation) {
-                    OffTrackColor = ThemeManager.Current.Text.MutedColor,
-                    OnTrackColor = ThemeManager.Current.Active,
-                    KnobColor = ThemeManager.Current.Text,
-                },
-            ],
-        };
-    }
-
-    private BoxNode BuildDurationControl()
-    {
-        var duration = wallpapers.DurationMinutes;
-        return BuildStepperField("Slideshow duration", "Time between wallpaper changes", $"{duration} min",
-            _durationButtons.Build(WallpaperModuleService.MINIMUM_DURATION_MINUTES, WallpaperModuleService.MAXIMUM_DURATION_MINUTES));
-    }
-
     private static BoxNode BuildHistoryControl(string title, string description, int value, StepperButtons buttons) =>
-        BuildStepperField(title, description, value.ToString(), buttons.Build(HistoryStore.MINIMUM_LIMIT, HistoryStore.MAXIMUM_LIMIT));
-
-    private static BoxNode BuildStepperField(string title, string description, string value, BoxNode buttons) => new() {
-        HorizontalAlignment = ItemsAlignment.Stretch,
-        VerticalAlignment = ItemsAlignment.Center,
-        Style = FieldStyle() with { Spacing = 8 },
-        Children =
-        [
-            new BoxNode {
-                Flex = 1,
-                Direction = Direction.Vertical,
-                Style = new Style { Spacing = 5 },
-                Children =
-                [
-                    new TextNode(title, 16),
-                    new TextNode(description, color: ThemeManager.Current.Text.MutedColor),
-                ],
-            },
-            new TextNode(value, 16) { Flex = 0 },
-            buttons,
-        ],
-    };
+        SettingsFields.Stepper(title, description, value.ToString(), buttons, HistoryStore.MINIMUM_LIMIT, HistoryStore.MAXIMUM_LIMIT);
 }

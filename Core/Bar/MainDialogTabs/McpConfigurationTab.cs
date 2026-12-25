@@ -83,22 +83,13 @@ internal sealed class McpConfigurationTab(HistoryStore history, ShellMcpServer s
     }
 
     private static Node Toggle(string title, string description, bool enabled, Ref<float> animation, Action toggle) =>
-        Field(title, description, new SwitchNode(enabled, animation) {
-            OffTrackColor = ThemeManager.Current.Text.MutedColor,
-            OnTrackColor = ThemeManager.Current.Active,
-            KnobColor = ThemeManager.Current.Text,
-        }, toggle);
+        Field(title, description, SettingsFields.Switch(enabled, animation), toggle);
 
     private static Node Field(string title, string description, Node control, Action? onClick = null) => new BoxNode {
         HorizontalAlignment = ItemsAlignment.Stretch,
         VerticalAlignment = ItemsAlignment.Center,
         OnClick = onClick,
-        Style = ModulesCommon.ModuleStyle(ThemeManager.Current.Panel) with {
-            Padding = TextInputCoordinator.FIELD_PADDING,
-            BorderRadius = 8,
-            BorderWidth = 0,
-            Spacing = 8,
-        },
+        Style = SettingsFields.FieldStyle with { Spacing = 8 },
         Children =
         [
             new BoxNode {

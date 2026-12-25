@@ -298,6 +298,9 @@ public sealed class HyprLayer : IDisposable
         }
     }
 
+    public bool UpdateScreensaver(uint timeoutMs, bool start, bool suppress) =>
+        NativeMethods.hypr_layer_update_screensaver(_layer, timeoutMs, suppress ? -1 : start ? 1 : 0) != 0;
+
     public void SetInputRegions(ulong outputId, IReadOnlyList<Rect> regions)
     {
         if (_layer == IntPtr.Zero)

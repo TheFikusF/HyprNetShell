@@ -87,6 +87,8 @@ internal sealed class ShellLoop : IDisposable
     private readonly Dictionary<ulong, SubmittedInputRegions> _submittedInputRegions = [];
 
     private readonly Dictionary<ulong, LayoutInput> _barHoverInputs = [];
+    private readonly Dictionary<ulong, PipesScreensaver> _pipes = [];
+    private volatile bool _saving;
     private ulong? _focusedOutputId;
     private ulong? _dialogOwnerId;
     private ulong? _authorizationOwnerId;
@@ -153,6 +155,9 @@ internal sealed class ShellLoop : IDisposable
         var dialogs = _services.Dialogs;
         switch (request.Operation)
         {
+            case "Inhibit":
+                _services.RefreshInhibitors(request.InhibitFlags);
+                return new PortalResponse(0, [_saving || _lockProcess is not null ? "active" : "inactive"]);
             case "OpenFile" or "SaveFile" or "SaveFiles":
                 return await _services.FileChooser.ShowAsync(request, cancellationToken);
             case "ChooseApplication":
@@ -271,6 +276,24 @@ internal sealed class ShellLoop : IDisposable
                 _authorizationDialog.Update();
             }
 
+            var wasSaving = _saving;
+            _saving = _layer.UpdateScreensaver(_services.ScreensaverTimeoutMs, _services.TakeScreensaverRequest(),
+                _lockProcess is not null || _authorizationDialog.IsOpen || _screenshots.SelectingOutputId is not null);
+            if (_saving || wasSaving)
+            {
+                if (!_saving)
+                {
+                    _pipes.Clear();
+                    foreach (var output in _layer.Outputs)
+                    {
+                        output.Input = LayoutInput.None;
+                    }
+                }
+
+                UpdateKeyboardOwner();
+                return true;
+            }
+
             var inputOwnerId = ResolveInputOwner();
             ProcessInput(inputOwnerId, sensitiveOwnerId, previousPromptId);
             return true;
@@ -298,6 +321,7 @@ internal sealed class ShellLoop : IDisposable
 
             DisposeIfNeeded(_views[removedId]);
             _views.Remove(removedId);
+            _pipes.Remove(removedId);
             _submittedInputRegions.Remove(removedId);
             _barHoverInputs.Remove(removedId);
             Layout.RemoveOutput(removedId);
@@ -432,7 +456,8 @@ internal sealed class ShellLoop : IDisposable
 
     private void UpdateKeyboardOwner()
     {
-        var owner = _authorizationDialog.IsOpen ? _authorizationOwnerId
+        var owner = _saving ? _layer.Outputs.FirstOrDefault()?.Id
+            : _authorizationDialog.IsOpen ? _authorizationOwnerId
             : _screenshots.SelectingOutputId is not null ? null
             : _services.Overview.IsVisible ? _services.Overview.OwnerOutputId
             : _services.Dialogs.IsOpen ? _dialogOwnerId : null;
@@ -462,6 +487,19 @@ internal sealed class ShellLoop : IDisposable
         PerformanceProfiler.Begin(_performanceProfiler, PerformancePhase.BeginRender);
         _renderer.BeginFrame(output.Width, output.Height);
         PerformanceProfiler.End(_performanceProfiler, PerformancePhase.BeginRender);
+
+        if (_saving)
+        {
+            if (!_pipes.TryGetValue(output.Id, out var pipes))
+            {
+                pipes = new PipesScreensaver();
+                _pipes.Add(output.Id, pipes);
+            }
+
+            pipes.Draw(_renderer);
+            PresentOutput(output, [new Rect(0, 0, output.Width, output.Height)]);
+            return;
+        }
 
         var authorizationOpen = _authorizationDialog.IsOpen;
         var barInput = _services.Overview.IsVisible || _screenshots.SelectingOutputId is not null
@@ -521,8 +559,13 @@ internal sealed class ShellLoop : IDisposable
             DrawScreenCorners(output.Width, output.Height, cornerRadius, _views[output.Id].ScreenCornerOutset);
         }
 
+        PresentOutput(output, Layout.GetInputRegions());
+    }
+
+    private void PresentOutput(HyprLayer.Output output, IReadOnlyList<Rect> regions)
+    {
         PerformanceProfiler.Begin(_performanceProfiler, PerformancePhase.SetInputRegions);
-        SubmitInputRegionsIfChanged(output);
+        SubmitInputRegionsIfChanged(output, regions);
         PerformanceProfiler.End(_performanceProfiler, PerformancePhase.SetInputRegions);
 
         PerformanceProfiler.Begin(_performanceProfiler, PerformancePhase.EndRender);
@@ -564,9 +607,8 @@ internal sealed class ShellLoop : IDisposable
         }
     }
 
-    private void SubmitInputRegionsIfChanged(HyprLayer.Output output)
+    private void SubmitInputRegionsIfChanged(HyprLayer.Output output, IReadOnlyList<Rect> regions)
     {
-        var regions = Layout.GetInputRegions();
         if (_submittedInputRegions.TryGetValue(output.Id, out var submitted) &&
             submitted.Width == output.Width && submitted.Height == output.Height &&
             submitted.Regions.SequenceEqual(regions))

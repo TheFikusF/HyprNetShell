@@ -9,9 +9,11 @@ internal sealed class StepperButtons(Func<int?> getValue, Action<int> setValue, 
     private readonly ActionButton _decrease = new() { Icon = Icons.Minus };
     private readonly ActionButton _increase = new() { Icon = Icons.Add };
 
-    public BoxNode Build(int minimum = 0, int maximum = int.MaxValue, bool enabled = true)
+    public BoxNode Build(int minimum = 0, int maximum = int.MaxValue, bool enabled = true, bool dimDisabledButtons = true)
     {
         var value = getValue();
+        var style = ActionButton.ButtonStyle.Default;
+        _decrease.Style = _increase.Style = dimDisabledButtons ? style : style with { DisabledOpacity = 1 };
         _decrease.Action = () => Adjust(-(long)step, minimum, maximum);
         _increase.Action = () => Adjust(step, minimum, maximum);
         _decrease.IsEnabled = enabled && value > minimum;

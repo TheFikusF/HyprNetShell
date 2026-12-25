@@ -12,6 +12,7 @@ namespace HyprNetShell.Core.Features.Portals;
 public sealed record PortalRequest
 {
     public string Operation { get; init; } = "";
+    public uint InhibitFlags { get; init; }
     public string AppId { get; init; } = "";
     public string Title { get; init; } = "";
     public string Uri { get; init; } = "";

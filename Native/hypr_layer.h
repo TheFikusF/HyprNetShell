@@ -15,6 +15,9 @@ extern "C"
     int hypr_layer_poll_events(hypr_layer *layer);
     int hypr_layer_should_close(const hypr_layer *layer);
     int hypr_layer_has_error(const hypr_layer *layer);
+    /* start: positive starts manually, zero polls, negative suppresses. */
+    int hypr_layer_update_screensaver(hypr_layer *layer, uint32_t timeout_ms,
+                                      int start);
 
     uint64_t hypr_layer_get_topology_serial(const hypr_layer *layer);
     int hypr_layer_get_bar_count(const hypr_layer *layer);

@@ -6,9 +6,9 @@ using Tmds.DBus.Protocol;
 
 namespace HyprNetShell.Application.Portals;
 
-internal static class PortalApplication
+internal static partial class PortalApplication
 {
-    private sealed class Backend(DBusConnection connection) : IPathMethodHandler
+    private sealed class Backend(DBusConnection connection, InhibitPortal inhibitors) : IPathMethodHandler
     {
         public string Path => DESKTOP_PATH;
         public bool HandlesChildPaths => false;
@@ -39,6 +39,9 @@ internal static class PortalApplication
                 (APP_CHOOSER, "ChooseApplication") => "ossasa{sv}",
                 (APP_CHOOSER, "UpdateChoices") => "oas",
                 (WALLPAPER, "SetWallpaperURI") => "osssa{sv}",
+                (INHIBIT, "Inhibit") => "ossua{sv}",
+                (INHIBIT, "CreateMonitor") => "ooss",
+                (INHIBIT, "QueryEndResponse") => "o",
                 _ => null,
             };
             if (signature is null)
@@ -50,6 +53,12 @@ internal static class PortalApplication
             if (!HasSignature(context, signature))
             {
                 context.ReplyError(ERROR_PREFIX + "InvalidArgs", $"Expected signature '{signature}'.");
+                return;
+            }
+
+            if (portal == INHIBIT)
+            {
+                await inhibitors.HandleAsync(context);
                 return;
             }
 
@@ -163,6 +172,8 @@ internal static class PortalApplication
     private const string FILE_CHOOSER = "org.freedesktop.impl.portal.FileChooser";
     private const string APP_CHOOSER = "org.freedesktop.impl.portal.AppChooser";
     private const string WALLPAPER = "org.freedesktop.impl.portal.Wallpaper";
+    private const string INHIBIT = "org.freedesktop.impl.portal.Inhibit";
+    private const string SESSION = "org.freedesktop.impl.portal.Session";
     private const string REQUEST = "org.freedesktop.impl.portal.Request";
     private const string PROPERTIES = "org.freedesktop.DBus.Properties";
     private const string INTROSPECTABLE = "org.freedesktop.DBus.Introspectable";
@@ -193,7 +204,9 @@ internal static class PortalApplication
                 ?? throw new InvalidOperationException("DBUS_SESSION_BUS_ADDRESS is not set.");
             using var connection = new DBusConnection(address);
             await connection.ConnectAsync().AsTask().WaitAsync(stopping.Token);
-            connection.AddMethodHandler(new Backend(connection));
+            await using var inhibitors = new InhibitPortal(connection);
+            using var subscription = await inhibitors.WatchOwnerAsync();
+            connection.AddMethodHandler(new Backend(connection, inhibitors));
             await connection.RequestNameAsync(BACKEND_NAME, RequestNameOptions.None).WaitAsync(stopping.Token);
             var reason = await connection.DisconnectedAsync().WaitAsync(stopping.Token);
             if (reason is not null)
@@ -380,7 +393,7 @@ internal static class PortalApplication
         context.Reply(writer.CreateMessage());
     }
 
-    private static void ReplyProperties(MethodContext context)
+    private static void ReplyProperties(MethodContext context, bool session = false)
     {
         var member = context.Request.MemberAsString;
         var signature = member switch {
@@ -403,25 +416,26 @@ internal static class PortalApplication
 
         var reader = context.Request.GetBodyReader();
         var portal = reader.ReadString();
-        if (portal is not (SCREENSHOT or FILE_CHOOSER or APP_CHOOSER or WALLPAPER))
+        if (session ? portal != SESSION : portal is not (SCREENSHOT or FILE_CHOOSER or APP_CHOOSER or WALLPAPER or INHIBIT))
         {
             context.ReplyError(ERROR_PREFIX + "UnknownInterface", "Unknown portal interface.");
             return;
         }
 
+        var version = session ? 1u : SCREENSHOT_VERSION;
         if (member == "GetAll")
         {
             var properties = new Dictionary<string, VariantValue>();
-            if (portal == SCREENSHOT)
+            if (session || portal == SCREENSHOT)
             {
-                properties.Add("version", VariantValue.UInt32(SCREENSHOT_VERSION));
+                properties.Add("version", VariantValue.UInt32(version));
             }
 
             using var writer = context.CreateReplyWriter("a{sv}");
             writer.WriteDictionary(properties);
             context.Reply(writer.CreateMessage());
         }
-        else if (portal != SCREENSHOT || reader.ReadString() != "version")
+        else if ((!session && portal != SCREENSHOT) || reader.ReadString() != "version")
         {
             context.ReplyError(ERROR_PREFIX + "UnknownProperty", "Unknown portal property.");
         }
@@ -432,7 +446,7 @@ internal static class PortalApplication
         else
         {
             using var writer = context.CreateReplyWriter("v");
-            writer.WriteVariant(VariantValue.UInt32(SCREENSHOT_VERSION));
+            writer.WriteVariant(VariantValue.UInt32(version));
             context.Reply(writer.CreateMessage());
         }
     }

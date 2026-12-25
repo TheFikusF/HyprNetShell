@@ -79,6 +79,8 @@ public sealed class StatusBar : IDisposable
             trayModule,
             services.Hyprctl,
             services.RequestLockScreen,
+            services.RequestScreensaver,
+            services.IsLogoutInhibited,
             GetEdgeWidgetHeight,
             GetCornerRadius,
             _popupCoordinator);

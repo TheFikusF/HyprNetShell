@@ -23,6 +23,7 @@
 
 #include "cursor-shape-v1-client-protocol.h"
 #include "ext-data-control-v1-client-protocol.h"
+#include "ext-idle-notify-v1-client-protocol.h"
 #include "ext-foreign-toplevel-list-v1-client-protocol.h"
 #include "ext-image-capture-source-v1-client-protocol.h"
 #include "ext-image-copy-capture-v1-client-protocol.h"
@@ -91,6 +92,8 @@ struct hypr_bar
 
     double pointer_x;
     double pointer_y;
+    double wake_origin_x;
+    double wake_origin_y;
     int pointer_inside;
     int pointer_button_down;
     double pending_scroll;
@@ -118,6 +121,11 @@ struct hypr_layer
     struct wl_compositor *compositor;
     struct wl_shm *shm;
     struct wl_seat *seat;
+    struct ext_idle_notifier_v1 *notifier;
+    struct ext_idle_notification_v1 *idle;
+    uint32_t idle_timeout;
+    int screensaver;
+    int64_t ignore_motion_until;
     uint32_t seat_registry_name;
     uint32_t seat_version;
     struct wl_pointer *pointer;
@@ -1015,8 +1023,90 @@ static void ensure_data_control_device(struct hypr_layer *layer)
     }
 }
 
+static void set_wake_origin(struct hypr_bar *bar)
+{
+    bar->wake_origin_x = bar->pointer_x;
+    bar->wake_origin_y = bar->pointer_y;
+}
+
+static void start_screensaver(hypr_layer *layer, int manual)
+{
+    // Let motion from the launch click settle without delaying keys or clicks.
+    const int CLICK_SETTLE_MS = 400;
+    layer->ignore_motion_until =
+        manual ? monotonic_milliseconds() + CLICK_SETTLE_MS : 0;
+    if (layer->pointer_focus != NULL)
+    {
+        set_wake_origin(layer->pointer_focus);
+    }
+
+    layer->screensaver = 1;
+}
+
+static void idle_started(void *data, struct ext_idle_notification_v1 *idle)
+{
+    (void)idle;
+    start_screensaver(data, 0);
+}
+
+static void idle_resumed(void *data, struct ext_idle_notification_v1 *idle)
+{
+    (void)idle;
+    ((hypr_layer *)data)->screensaver = 0;
+}
+
+static const struct ext_idle_notification_v1_listener idle_listener = {
+    .idled = idle_started,
+    .resumed = idle_resumed,
+};
+
+static void clear_idle(hypr_layer *layer)
+{
+    if (layer->idle != NULL)
+    {
+        ext_idle_notification_v1_destroy(layer->idle);
+        layer->idle = NULL;
+    }
+
+    layer->screensaver = 0;
+    layer->idle_timeout = 0;
+}
+
+int hypr_layer_update_screensaver(hypr_layer *layer, uint32_t timeout_ms,
+                                  int start)
+{
+    if (layer->idle_timeout != timeout_ms)
+    {
+        clear_idle(layer);
+        layer->idle_timeout = timeout_ms;
+        if (timeout_ms && layer->notifier && layer->seat)
+        {
+            layer->idle = ext_idle_notifier_v1_get_idle_notification(
+                layer->notifier, timeout_ms, layer->seat);
+            if (!layer->idle || ext_idle_notification_v1_add_listener(
+                                    layer->idle, &idle_listener, layer) < 0)
+            {
+                fprintf(stderr,
+                        "Failed to register Wayland idle notification\n");
+            }
+        }
+    }
+
+    if (start < 0)
+    {
+        layer->screensaver = 0;
+    }
+    else if (start && layer->seat)
+    {
+        start_screensaver(layer, 1);
+    }
+
+    return layer->screensaver;
+}
+
 static void release_seat(struct hypr_layer *layer)
 {
+    clear_idle(layer);
     if (layer->seat == NULL)
     {
         return;
@@ -1056,6 +1146,13 @@ static void registry_global(void *data, struct wl_registry *registry,
         layer->compositor = wl_registry_bind(
             registry, name, &wl_compositor_interface, bind_version);
     }
+    else if (strcmp(interface, ext_idle_notifier_v1_interface.name) == 0 &&
+             layer->notifier == NULL)
+    {
+        layer->notifier = wl_registry_bind(registry, name,
+                                           &ext_idle_notifier_v1_interface, 1);
+        layer->idle_timeout = 0;
+    }
     else if (strcmp(interface, wl_seat_interface.name) == 0 &&
              layer->seat == NULL)
     {
@@ -1069,6 +1166,7 @@ static void registry_global(void *data, struct wl_registry *registry,
         }
 
         layer->seat_registry_name = name;
+        layer->idle_timeout = 0;
         layer->seat_version = bind_version;
         if (wl_seat_add_listener(layer->seat, &seat_listener, layer) < 0)
         {
@@ -1343,6 +1441,7 @@ static void pointer_enter(void *data, struct wl_pointer *pointer,
         bar->pointer_inside = 1;
         bar->pointer_x = wl_fixed_to_double(surface_x);
         bar->pointer_y = wl_fixed_to_double(surface_y);
+        set_wake_origin(bar);
     }
 }
 
@@ -1372,10 +1471,31 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
     (void)pointer;
     (void)time;
     struct hypr_layer *layer = data;
-    if (layer->pointer_focus != NULL)
+    struct hypr_bar *bar = layer->pointer_focus;
+    if (bar == NULL)
     {
-        layer->pointer_focus->pointer_x = wl_fixed_to_double(surface_x);
-        layer->pointer_focus->pointer_y = wl_fixed_to_double(surface_y);
+        return;
+    }
+
+    bar->pointer_x = wl_fixed_to_double(surface_x);
+    bar->pointer_y = wl_fixed_to_double(surface_y);
+    if (!layer->screensaver)
+    {
+        return;
+    }
+
+    if (monotonic_milliseconds() < layer->ignore_motion_until)
+    {
+        set_wake_origin(bar);
+        return;
+    }
+
+    const double WAKE_DISTANCE = 6.0;
+    double dx = bar->pointer_x - bar->wake_origin_x;
+    double dy = bar->pointer_y - bar->wake_origin_y;
+    if (dx * dx + dy * dy >= WAKE_DISTANCE * WAKE_DISTANCE)
+    {
+        layer->screensaver = 0;
     }
 }
 
@@ -1387,6 +1507,11 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
     (void)serial;
     (void)time;
     struct hypr_layer *layer = data;
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED)
+    {
+        layer->screensaver = 0;
+    }
+
     if (button == 0x110 && layer->pointer_focus != NULL)
     {
         layer->pointer_focus->pointer_button_down =
@@ -1400,6 +1525,7 @@ static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
     (void)pointer;
     (void)time;
     struct hypr_layer *layer = data;
+    layer->screensaver = 0;
     if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL && layer->pointer_focus != NULL)
     {
         layer->pointer_focus->pending_scroll += wl_fixed_to_double(value);
@@ -1599,6 +1725,7 @@ static void keyboard_key(void *data, struct wl_keyboard *keyboard,
     struct hypr_layer *layer = data;
     if (state == WL_KEYBOARD_KEY_STATE_PRESSED)
     {
+        layer->screensaver = 0;
         struct hypr_bar *bar = layer->keyboard_focus;
         queue_keyboard_input(layer, bar, key);
         if (bar != NULL && layer->repeat_rate > 0 &&
@@ -3307,6 +3434,11 @@ void hypr_layer_destroy(hypr_layer *layer)
     hns_renderer_destroy(layer->renderer);
 
     release_seat(layer);
+    if (layer->notifier != NULL)
+    {
+        ext_idle_notifier_v1_destroy(layer->notifier);
+    }
+
     release_cursor_shape_manager(layer);
     while (layer->clipboard_sources != NULL)
     {
@@ -3707,7 +3839,7 @@ int hypr_layer_set_overview_overlay(hypr_layer *layer, uint64_t id)
     }
 
     struct hypr_bar *target = find_bar(layer, id);
-    if (target != NULL && layer->layer_shell_version <
+    if ((target != NULL || layer->screensaver) && layer->layer_shell_version <
                               ZWLR_LAYER_SURFACE_V1_SET_LAYER_SINCE_VERSION)
     {
         fail("overview overlay requires layer-shell version 2 or newer");
@@ -3722,7 +3854,7 @@ int hypr_layer_set_overview_overlay(hypr_layer *layer, uint64_t id)
             continue;
         }
 
-        int enabled = bar == target;
+        int enabled = layer->screensaver || bar == target;
         if (bar->overview_overlay == enabled)
         {
             continue;

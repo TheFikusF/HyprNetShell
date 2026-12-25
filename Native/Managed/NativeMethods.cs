@@ -35,6 +35,9 @@ internal static partial class NativeMethods
     internal static partial int hypr_layer_has_error(IntPtr layer);
 
     [LibraryImport(HYPR_LAYER_LIBRARY)]
+    internal static partial int hypr_layer_update_screensaver(IntPtr layer, uint timeoutMs, int start);
+
+    [LibraryImport(HYPR_LAYER_LIBRARY)]
     internal static partial ulong hypr_layer_get_topology_serial(IntPtr layer);
 
     [LibraryImport(HYPR_LAYER_LIBRARY)]

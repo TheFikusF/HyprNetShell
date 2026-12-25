@@ -11,6 +11,15 @@ internal sealed partial class AppConfigurationJsonContext : JsonSerializerContex
 
 internal sealed class AppConfiguration
 {
+    internal const int MAX_SCREENSAVER_MINUTES = 240;
+
+    public bool ScreensaverEnabled { get; set; } = true;
+    public int ScreensaverMinutes
+    {
+        get;
+        set => field = Math.Clamp(value, 1, MAX_SCREENSAVER_MINUTES);
+    } = 10;
+
     public WallpaperConfiguration Wallpaper { get; set; } = new();
     public DisplayConfiguration Display { get; set; } = new();
     public VisualsConfiguration Visuals { get; set; } = new();

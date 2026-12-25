@@ -19,11 +19,14 @@ org.freedesktop.impl.portal.Screenshot=hyprnetshell
 org.freedesktop.impl.portal.Wallpaper=hyprnetshell
 org.freedesktop.impl.portal.AppChooser=hyprnetshell
 org.freedesktop.impl.portal.FileChooser=hyprnetshell
+org.freedesktop.impl.portal.Inhibit=hyprnetshell
 ```
 
 Ensure the D-Bus activation environment contains the same Hyprland instance signature as the running shell. From within Hyprland, run `dbus-update-activation-environment --systemd HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP`, then restart `xdg-desktop-portal` or log out and back in.
 
-The shell displays separate popups for the four portals. Screenshots require confirmation and capture either the selected area (interactive) or one output (non-interactive); screenshots do not alter the clipboard. Wallpaper changes apply to the desktop background for the running session, not the lock screen. File filters, custom chooser controls, parent-window attachment, live app-choice updates, and color picking are not supported.
+Inhibit runs without a popup. Idle requests pause the automatic Pipes timer while manual start remains available. Logout requests disable the shell's logout action. Suspend requests hold a logind sleep inhibitor. User switching is unsupported. Monitors report screensaver and shell lock state while the session is running. The backend does not coordinate session shutdown or emit query-end notifications.
+
+The other four portals display separate popups. Screenshots require confirmation and capture either the selected area (interactive) or one output (non-interactive). Screenshots do not alter the clipboard. Wallpaper changes apply to the desktop background for the running session, not the lock screen. File filters, custom chooser controls, parent-window attachment, live app-choice updates, and color picking are not supported.
 
 The file chooser opens with search focused. Use Left to go to the parent folder, Right to open the highlighted folder, and Enter to accept the highlighted eligible entry or the current selection. When multiple selection is allowed, Ctrl+Enter and Shift+Enter toggle the highlighted entry, and Ctrl+A selects all eligible search results in the current folder. Press Ctrl+1 through Ctrl+9 to open the corresponding numbered folder in Places, or Ctrl+0 for the tenth folder.
 
